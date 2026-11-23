@@ -20,7 +20,7 @@ export interface TemplateReportData {
   registrationNumber?: string;
   points?: any[]; // Точки данных для вычисления дополнительных значений
   markers?: any[]; // Маркеры для вычисления дополнительных значений
-  acceptanceCriterion?: string; // Критерий приемлемости для temperature_recovery
+  acceptanceCriterion?: string; // Критерий приемлемости для temperature_recovery (плейсхолдер {AcceptanceCriterionOpenDor})
   zoomState?: { startTime: number; endTime: number; scale: number }; // Выделенный диапазон данных на графике
   /** Должность пользователя из справочника (плейсхолдер {Position}) */
   position?: string;
@@ -1382,6 +1382,15 @@ export class DocxTemplateProcessor {
     } else {
       result = result.replace(/{InventoryNumber}/g, '');
     }
+
+    // Обработка плейсхолдера {AcceptanceCriterionOpenDor} — критерий приемлемости (мин.) для испытания «Открытие двери»
+    // Подставляется фраза целиком: «Время восстановления ХХ мин.» — только для temperature_recovery, для остальных типов пустая строка
+    if (data.testType === 'temperature_recovery' && data.acceptanceCriterion) {
+      const acceptanceCriterionText = `Время восстановления ${data.acceptanceCriterion} мин.`;
+      result = result.replace(/{AcceptanceCriterionOpenDor}/g, this.escapeXml(acceptanceCriterionText));
+    } else {
+      result = result.replace(/{AcceptanceCriterionOpenDor}/g, '');
+    }
     
     // Исправляем неправильные плейсхолдеры с двойными скобками перед обработкой
     result = result.replace(/\{\{Table\}\}/g, '{Table}');
@@ -1539,7 +1548,7 @@ export class DocxTemplateProcessor {
     
     // 2. Исправляем плейсхолдеры, разбитые XML тегами
     const placeholders = [
-      'Result', 'Object', 'ConditioningSystem', 'System', 'NameTest', 'chart', 'Table', 'Limits', 'Executor', 'TestDate', 'ReportNo', 'ReportDate', 'title', 'date', 'RegistrationNumber', 'Position', 'Size', 'SerialNumber', 'InventoryNumber'
+      'Result', 'Object', 'ConditioningSystem', 'System', 'NameTest', 'chart', 'Table', 'Limits', 'Executor', 'TestDate', 'ReportNo', 'ReportDate', 'title', 'date', 'RegistrationNumber', 'Position', 'Size', 'SerialNumber', 'InventoryNumber', 'AcceptanceCriterionOpenDor'
     ];
     
     placeholders.forEach(placeholder => {

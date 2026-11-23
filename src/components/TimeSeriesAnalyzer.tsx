@@ -26,6 +26,14 @@ interface TimeSeriesAnalyzerProps {
   storageZones?: StorageZone[];
 }
 
+// Форматирует значение температуры со знаком (+/-) для выводов
+const formatTempWithSign = (value: string | number): string => {
+  const strValue = String(value);
+  const num = parseFloat(strValue.replace(',', '.'));
+  if (isNaN(num)) return strValue;
+  return num >= 0 ? `+${strValue}` : strValue;
+};
+
 export const TimeSeriesAnalyzer: React.FC<TimeSeriesAnalyzerProps> = ({ files, onBack, qualificationObjectId, projectId, storageZones }) => {
   const { user, users } = useAuth();
   const restrictedDebugRoles = new Set([
@@ -3068,12 +3076,12 @@ export const TimeSeriesAnalyzer: React.FC<TimeSeriesAnalyzerProps> = ({ files, o
       
       if (!hasExceededLimits) {
         // Температура не выходила за пределы (выделение только у «Открытие/Закрытие двери» и «Результат испытания заданному критерию приемлемости»)
-        conclusionText = `${markersInfo}За время проведения испытания температура за контролируемые пределы не выходила, что соответствует установленному критерию приемлемости (${acceptanceCriterion} мин).\n<b>Результат испытания заданному критерию приемлемости</b> ${overallMeetsCriterion ? 'соответствует' : 'не соответствует'}.`;
+        conclusionText = `${markersInfo}За время проведения испытания температура за контролируемые пределы не выходила, что соответствует установленному критерию приемлемости (${acceptanceCriterion} мин).\n<b>Результат испытания:</b> ${overallMeetsCriterion ? 'соответствует' : 'не соответствует'}.`;
       } else {
         // Температура выходила за пределы (без «зафиксировано логгером» и номера логгера; выделение только у маркеров и «Результат испытания заданному критерию приемлемости»)
         const maxTimeText = maxTimeLogger.recoveryTime;
         const maxTimeMeetsCriterion = maxTimeLogger.meetsCriterion === 'Да' ? 'соответствует' : 'не соответствует';
-        conclusionText = `${markersInfo}За время проведения испытания температура за контролируемые пределы выходила, максимальное время выхода составило ${maxTimeText}, что ${maxTimeMeetsCriterion} установленному критерию приемлемости (${acceptanceCriterion} мин).\n<b>Результат испытания заданному критерию приемлемости</b> ${overallMeetsCriterion ? 'соответствует' : 'не соответствует'}.`;
+        conclusionText = `${markersInfo}За время проведения испытания температура за контролируемые пределы выходила, максимальное время выхода составило ${maxTimeText}, что ${maxTimeMeetsCriterion} установленному критерию приемлемости (${acceptanceCriterion} мин).\n<b>Результат испытания:</b> ${overallMeetsCriterion ? 'соответствует' : 'не соответствует'}.`;
       }
 
       setConclusions(conclusionText);
@@ -3174,13 +3182,13 @@ export const TimeSeriesAnalyzer: React.FC<TimeSeriesAnalyzerProps> = ({ files, o
       
       if (allWithinLimits) {
         // Все значения не выходили за пределы
-        conclusionText = `<b>Начало испытания: </b>  ${startTimeStr}.\nЗа время проведения испытания температура не выходила за допустимые пределы.`;
+        conclusionText = `<b>Начало испытания:</b> ${startTimeStr}.\nЗа время проведения испытания температура не выходила за допустимые пределы.`;
       } else {
         // Находим максимальное время восстановления (исключая "за пределы не выходила")
         const validTimes = loggerRecoveryData.filter(logger => !logger.isOutOfRange && logger.timeInMilliseconds > 0);
         
         if (validTimes.length === 0) {
-          conclusionText = `<b>Начало испытания: </b>  ${startTimeStr}.\nЗа время проведения испытания температура не выходила за допустимые пределы.`;
+          conclusionText = `<b>Начало испытания:</b> ${startTimeStr}.\nЗа время проведения испытания температура не выходила за допустимые пределы.`;
         } else {
           const maxTimeLogger = validTimes.reduce((max, current) => {
             return current.timeInMilliseconds > max.timeInMilliseconds ? current : max;
@@ -3190,7 +3198,7 @@ export const TimeSeriesAnalyzer: React.FC<TimeSeriesAnalyzerProps> = ({ files, o
           const hours = Math.floor(totalMinutes / 60);
           const minutes = totalMinutes % 60;
           const maxTimeText = `${hours}:${String(minutes).padStart(2, '0')}`;
-          conclusionText = `<b>Начало испытания: </b>  ${startTimeStr}.\nМаксимальное время восстановления температуры при включении электропитания составляет ${maxTimeText}.`;
+          conclusionText = `<b>Начало испытания:</b> ${startTimeStr}.\n<b>Результат испытания:</b>\nМаксимальное время восстановления температуры при включении электропитания составляет ${maxTimeText}.`;
         }
       }
 
@@ -3283,13 +3291,13 @@ export const TimeSeriesAnalyzer: React.FC<TimeSeriesAnalyzerProps> = ({ files, o
       
       if (allOutOfRange) {
         // Все значения не выходили за пределы
-        conclusionText = `<b>Начало испытания: </b>  ${startTimeStr}.\nЗа время проведения испытания температура не выходила за допустимые пределы.`;
+        conclusionText = `<b>Начало испытания:</b> ${startTimeStr}.\nЗа время проведения испытания температура не выходила за допустимые пределы.`;
       } else {
         // Находим минимальное время (исключая "за пределы не выходила")
         const validTimes = loggerTimeData.filter(logger => !logger.isOutOfRange && logger.timeInMinutes > 0);
         
         if (validTimes.length === 0) {
-          conclusionText = `<b>Начало испытания: </b>  ${startTimeStr}.\nЗа время проведения испытания температура не выходила за допустимые пределы.`;
+          conclusionText = `<b>Начало испытания:</b> ${startTimeStr}.\nЗа время проведения испытания температура не выходила за допустимые пределы.`;
         } else {
           const minTimeLogger = validTimes.reduce((min, current) => {
             return current.timeInMinutes < min.timeInMinutes ? current : min;
@@ -3298,7 +3306,7 @@ export const TimeSeriesAnalyzer: React.FC<TimeSeriesAnalyzerProps> = ({ files, o
           const hours = Math.floor(minTimeLogger.timeInMinutes / 60);
           const minutes = minTimeLogger.timeInMinutes % 60;
           const timeText = `${hours}:${String(minutes).padStart(2, '0')}`;
-          conclusionText = `<b>Начало испытания: </b>  ${startTimeStr}.\nМинимальное время поддержания температуры при отключении электропитания составляет ${timeText}.`;
+          conclusionText = `<b>Начало испытания:</b> ${startTimeStr}.\n<b>Результат испытания:</b>\nМинимальное время поддержания температуры при отключении электропитания составляет ${timeText}.`;
         }
       }
 
@@ -3459,8 +3467,8 @@ export const TimeSeriesAnalyzer: React.FC<TimeSeriesAnalyzerProps> = ({ files, o
           minute: '2-digit'
         });
         // Единый формат: значение, в зоне номер зоны на высоте высоту установки логгера
-        const minValueStr = `${minTempResult.minTemp}°C, в зоне ${minTempResult.zoneNumber} на высоте ${minTempResult.measurementLevel} м.`;
-        const maxValueStr = `${maxTempResult.maxTemp}°C, в зоне ${maxTempResult.zoneNumber} на высоте ${maxTempResult.measurementLevel} м.`;
+        const minValueStr = `${formatTempWithSign(minTempResult.minTemp)}°C, в зоне ${minTempResult.zoneNumber} на высоте ${minTempResult.measurementLevel} м.`;
+        const maxValueStr = `${formatTempWithSign(maxTempResult.maxTemp)}°C, в зоне ${maxTempResult.zoneNumber} на высоте ${maxTempResult.measurementLevel} м.`;
         const conclusionText = `<b>Начало испытания: </b>${startTimeStr}.\n<b>Завершение испытания: </b>${endTimeStr}.\n<b>Продолжительность испытания: </b>${durationText}.\n<b>Зафиксированное минимальное значение: </b>${minValueStr}\n<b>Зафиксированное максимальное значение: </b>${maxValueStr}\n<b>Результаты испытания: </b>${resultStr}`;
         setConclusions(conclusionText);
       }
@@ -3489,14 +3497,14 @@ export const TimeSeriesAnalyzer: React.FC<TimeSeriesAnalyzerProps> = ({ files, o
         });
         const minLoggerName = (minTempResult as any).loggerName || `зона ${minTempResult.zoneNumber}, высота ${minTempResult.measurementLevel} м`;
         const maxLoggerName = (maxTempResult as any).loggerName || `зона ${maxTempResult.zoneNumber}, высота ${maxTempResult.measurementLevel} м`;
-        const minValueStr = `${minTempResult.minTemp}°C, логгер ${minLoggerName}.`;
-        const maxValueStr = `${maxTempResult.maxTemp}°C, логгер ${maxLoggerName}.`;
+        const minValueStr = `${formatTempWithSign(minTempResult.minTemp)}°C, логгер ${minLoggerName}.`;
+        const maxValueStr = `${formatTempWithSign(maxTempResult.maxTemp)}°C, логгер ${maxLoggerName}.`;
         const conclusionText = `<b>Начало испытания: </b>${startTimeStr}.\n<b>Завершение испытания: </b>${endTimeStr}.\n<b>Зафиксированное минимальное значение: </b>${minValueStr}\n<b>Зафиксированное максимальное значение: </b>${maxValueStr}\n<b>Результаты испытания: </b>${resultStr}`;
         setConclusions(conclusionText);
       } else {
         // Для других типов испытаний / влажность — стандартное форматирование
-        const minValStr = isHumidity ? `${(minTempResult as any).minHumidity}%` : `${minTempResult.minTemp}°C`;
-        const maxValStr = isHumidity ? `${(maxTempResult as any).maxHumidity}%` : `${maxTempResult.maxTemp}°C`;
+        const minValStr = isHumidity ? `${(minTempResult as any).minHumidity}%` : `${formatTempWithSign(minTempResult.minTemp)}°C`;
+        const maxValStr = isHumidity ? `${(maxTempResult as any).maxHumidity}%` : `${formatTempWithSign(maxTempResult.maxTemp)}°C`;
         const conclusionText = `Начало испытания: ${startTime.toLocaleString('ru-RU', {
           day: '2-digit',
           month: '2-digit',
@@ -3738,7 +3746,7 @@ export const TimeSeriesAnalyzer: React.FC<TimeSeriesAnalyzerProps> = ({ files, o
                     }
                   }}
                   className="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500"
-                  placeholder="Введите значение (0-999)"
+                  placeholder="Критерий приемлемости (мин.)"
                   title="Критерий приемлемости в минутах (целое число от 0 до 999)"
                   aria-label="Критерий приемлемости в минутах"
                 />
