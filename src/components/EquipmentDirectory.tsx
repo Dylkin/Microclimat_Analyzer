@@ -2,6 +2,7 @@ import React, { useState, useEffect } from 'react';
 import { Wrench, Plus, Edit2, Trash2, Save, X, Search, Eye, AlertTriangle, Loader, ChevronLeft, ChevronRight, Upload, Download, Calendar, FileImage, CheckCircle } from 'lucide-react';
 import { Equipment, EquipmentType, EquipmentTypeLabels, EquipmentTypeColors, CreateEquipmentData, EquipmentVerification } from '../types/Equipment';
 import { equipmentService } from '../utils/equipmentService';
+import { eclerkService } from '../utils/eclerkService';
 import { apiClient } from '../utils/apiClient';
 
 const EquipmentDirectory: React.FC = () => {
@@ -22,6 +23,7 @@ const EquipmentDirectory: React.FC = () => {
   // UI state
   const [showAddForm, setShowAddForm] = useState(false);
   const [editingEquipment, setEditingEquipment] = useState<Equipment | null>(null);
+  const [eclerkInfoLoading, setEclerkInfoLoading] = useState(false);
   const [viewingEquipment, setViewingEquipment] = useState<Equipment | null>(null);
   
   // Statistics
@@ -274,6 +276,39 @@ const EquipmentDirectory: React.FC = () => {
   // Просмотр оборудования
   const handleViewEquipment = (equipment: Equipment) => {
     setViewingEquipment(equipment);
+  };
+
+  // Чтение наименования и серийного номера с логгера EClerk-M-RHT по USB
+  const handleEClerkGetInfo = async () => {
+    if (eclerkInfoLoading) return;
+    setEclerkInfoLoading(true);
+    setError(null);
+    try {
+      const result = await eclerkService.readDeviceInfo();
+      const device = result.device;
+      if (!device) {
+        throw new Error('Прибор не вернул данные');
+      }
+      const name = (device.name || '').trim();
+      const serial = (device.serial || '').trim();
+      if (editingEquipment) {
+        setEditEquipment(prev => ({
+          ...prev,
+          name: name || prev.name,
+          serialNumber: serial || prev.serialNumber
+        }));
+      } else {
+        setNewEquipment(prev => ({
+          ...prev,
+          name: name || prev.name,
+          serialNumber: serial || prev.serialNumber
+        }));
+      }
+    } catch (err) {
+      setError(`Ошибка чтения логгера EClerk-M-RHT: ${err instanceof Error ? err.message : 'Неизвестная ошибка'}`);
+    } finally {
+      setEclerkInfoLoading(false);
+    }
   };
 
   // Пагинация
@@ -719,6 +754,30 @@ const EquipmentDirectory: React.FC = () => {
             </div>
           </div>
 
+          {/* Кнопка чтения наименования и серийного номера с логгера EClerk-M-RHT по USB */}
+          {(editingEquipment ? editEquipment.type : newEquipment.type) === 'EClerk-M-RHT' && (
+            <div className="mt-4 flex justify-end">
+              <button
+                type="button"
+                onClick={handleEClerkGetInfo}
+                disabled={eclerkInfoLoading}
+                className={`inline-flex items-center px-3 py-2 border border-transparent text-sm font-medium rounded-md focus:outline-none focus:ring-2 focus:ring-offset-2 ${
+                  eclerkInfoLoading
+                    ? 'text-gray-400 bg-gray-100 cursor-not-allowed'
+                    : 'text-violet-700 bg-violet-100 hover:bg-violet-200 focus:ring-violet-500'
+                }`}
+                title="Получить наименование и серийный номер с логгера EClerk-M-RHT, подключённого к USB-порту сервера"
+              >
+                {eclerkInfoLoading ? (
+                  <Loader className="w-4 h-4 mr-2 animate-spin" />
+                ) : (
+                  <Download className="w-4 h-4 mr-2" />
+                )}
+                {eclerkInfoLoading ? 'Чтение…' : 'Получить наименование и серийный номер логгера'}
+              </button>
+            </div>
+          )}
+
           {/* Блок метрологической аттестации */}
           <div className="mt-6">
             {editingEquipment ? 
@@ -770,6 +829,9 @@ const EquipmentDirectory: React.FC = () => {
             <thead className="bg-gray-50">
               <tr>
                 <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">
+                  Тип оборудования
+                </th>
+                <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">
                   <button
                     onClick={() => {
                       const newOrder = sortOrder === 'asc' ? 'desc' : 'asc';
@@ -795,6 +857,11 @@ const EquipmentDirectory: React.FC = () => {
             <tbody className="bg-white divide-y divide-gray-200">
               {equipment.map((item) => (
                 <tr key={item.id} className="hover:bg-gray-50">
+                  <td className="px-6 py-4 whitespace-nowrap">
+                    <span className={`inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium ${EquipmentTypeColors[item.type] || 'bg-gray-100 text-gray-800'}`}>
+                      {EquipmentTypeLabels[item.type] || item.type}
+                    </span>
+                  </td>
                   <td className="px-6 py-4 whitespace-nowrap">
                     {editingEquipment?.id === item.id ? (
                       <input

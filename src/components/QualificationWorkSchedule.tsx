@@ -1,14 +1,18 @@
 import React, { useState, useEffect, useCallback, useRef } from 'react';
-import { Calendar, Clock, CheckCircle, AlertTriangle, Save, CalendarDays, Upload, FileText, X, User, XCircle, BarChart3 } from 'lucide-react';
+import { Calendar, Clock, CheckCircle, AlertTriangle, Save, CalendarDays, Upload, FileText, X, User, XCircle, BarChart3, Download } from 'lucide-react';
 import { qualificationWorkScheduleService } from '../utils/qualificationWorkScheduleService';
 import { qualificationObjectService } from '../utils/qualificationObjectService';
 import { auditService } from '../utils/auditService';
 import { EquipmentPlacement } from './EquipmentPlacement';
 import { DocumentationCheckComponent } from './DocumentationCheck';
-import { MeasurementZone } from '../types/QualificationObject';
+import { MeasurementZone, MeasurementLevel } from '../types/QualificationObject';
+import { EquipmentType, EquipmentTypeLabels, EquipmentTypeColors } from '../types/Equipment';
+import { equipmentService } from '../utils/equipmentService';
 import { VI2ParsingService } from '../utils/vi2Parser';
 import { XLSParser } from '../utils/xlsParser';
 import { SX100TCsvParser } from '../utils/sx100tCsvParser';
+import { EClerkCsvParser } from '../utils/eclerkCsvParser';
+import { eclerkService, buildEClerkCsv, buildEClerkFileName } from '../utils/eclerkService';
 import { loggerDataService } from '../utils/loggerDataService';
 import { useAuth } from '../contexts/AuthContext';
 import {
@@ -131,6 +135,8 @@ export const QualificationWorkSchedule: React.FC<QualificationWorkScheduleProps>
   const [stageCompletionLoading, setStageCompletionLoading] = useState<{ [key: string]: boolean }>({});
   const [loggerFileKeysByLoggerName, setLoggerFileKeysByLoggerName] = useState<{ [key: string]: string[] }>({});
   const [placementEditorPreparing, setPlacementEditorPreparing] = useState(false);
+  const [equipmentTypeById, setEquipmentTypeById] = useState<{ [id: string]: EquipmentType }>({});
+  const [eclerkReading, setEclerkReading] = useState<{ [key: string]: boolean }>({});
   const prevMeasurementZonesRef = useRef<MeasurementZone[]>([]);
   const scrollToStageHandledRef = useRef(false);
 
@@ -180,6 +186,28 @@ export const QualificationWorkSchedule: React.FC<QualificationWorkScheduleProps>
       });
     });
   }, [loading, stages, scrollToStageNameOnMount, onScrollToStageHandled]);
+
+  // Загрузка справочника оборудования для определения типа логгера по equipmentId
+  useEffect(() => {
+    let cancelled = false;
+    equipmentService.getAllEquipment(1, 1000)
+      .then(result => {
+        if (cancelled) return;
+        const map: { [id: string]: EquipmentType } = {};
+        result.equipment.forEach(eq => {
+          map[eq.id] = eq.type;
+        });
+        setEquipmentTypeById(map);
+      })
+      .catch(err => console.warn('QualificationWorkSchedule: не удалось загрузить справочник оборудования:', err));
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  // Тип логгера для уровня: из данных уровня либо из справочника оборудования по equipmentId
+  const resolveLoggerType = (level: MeasurementLevel): EquipmentType | undefined =>
+    level.equipmentType || (level.equipmentId ? equipmentTypeById[level.equipmentId] : undefined);
 
 
   // Загрузка расписания из базы данных
@@ -1585,9 +1613,26 @@ export const QualificationWorkSchedule: React.FC<QualificationWorkScheduleProps>
         const xlsParser = new XLSParser(arrayBuffer);
         parsedData = await xlsParser.parse(file.name);
       } else if (fileExtension === '.csv') {
-        console.log('Используем SX100-T CSV парсер');
-        const sx100tCsvParser = new SX100TCsvParser();
-        parsedData = await sx100tCsvParser.parseFile(file);
+        // Определяем формат CSV: выгрузка EClerk-M-RHT или SX100-T
+        const csvBuffer = typeof file.arrayBuffer === 'function'
+          ? await file.arrayBuffer()
+          : await new Promise<ArrayBuffer>((resolve, reject) => {
+              const reader = new FileReader();
+              reader.onload = () => resolve(reader.result as ArrayBuffer);
+              reader.onerror = () => reject(reader.error ?? new Error('Ошибка чтения файла'));
+              reader.readAsArrayBuffer(file);
+            });
+        const csvText = new TextDecoder('utf-8').decode(csvBuffer);
+
+        if (EClerkCsvParser.isEClerkFile(csvText)) {
+          console.log('Используем EClerk-M-RHT CSV парсер');
+          const eclerkCsvParser = new EClerkCsvParser();
+          parsedData = await eclerkCsvParser.parseFile(file);
+        } else {
+          console.log('Используем SX100-T CSV парсер');
+          const sx100tCsvParser = new SX100TCsvParser();
+          parsedData = await sx100tCsvParser.parseFile(file);
+        }
       } else {
         throw new Error(`Неподдерживаемый тип файла: ${fileExtension}`);
       }
@@ -1864,6 +1909,49 @@ export const QualificationWorkSchedule: React.FC<QualificationWorkScheduleProps>
       setTimeout(async () => {
         await loadLoggerRemovalFiles();
       }, 1000);
+    }
+  };
+
+  // Чтение данных с логгера EClerk-M-RHT, подключённого к USB-порту сервера
+  const handleEClerkRead = async (levelId: string, fileKey: string) => {
+    if (eclerkReading[fileKey]) return;
+
+    setEclerkReading(prev => ({ ...prev, [fileKey]: true }));
+    setError(null);
+    try {
+      const result = await eclerkService.readArchive();
+
+      if (!result.measurements || result.measurements.length === 0) {
+        throw new Error('В архиве логгера нет измерений');
+      }
+
+      const firstTime = new Date(result.measurements[0].time);
+      const fileName = buildEClerkFileName(
+        result.device?.serial || '',
+        isNaN(firstTime.getTime()) ? new Date() : firstTime
+      );
+      const csv = buildEClerkCsv(result);
+      const file = new File([csv], fileName, { type: 'text/csv' });
+
+      // Помещаем файл в общий пайплайн: отображение в таблице, загрузка в Storage, парсинг и сохранение в БД
+      setLoggerRemovalFiles(prev => ({
+        ...prev,
+        [fileKey]: file
+      }));
+      setLoggerFileKeyByLevelId(prev => ({
+        ...prev,
+        [levelId]: fileKey
+      }));
+
+      await handleFileParsing(fileKey, file, '.csv');
+    } catch (err) {
+      console.error('QualificationWorkSchedule: Ошибка чтения логгера EClerk:', err);
+      setError(`Ошибка чтения логгера EClerk-M-RHT: ${err instanceof Error ? err.message : 'Неизвестная ошибка'}`);
+    } finally {
+      setEclerkReading(prev => ({
+        ...prev,
+        [fileKey]: false
+      }));
     }
   };
 
@@ -2379,6 +2467,9 @@ export const QualificationWorkSchedule: React.FC<QualificationWorkScheduleProps>
                                       Уровень
                                     </th>
                                     <th className="px-3 py-2 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">
+                                      Тип логгера
+                                    </th>
+                                    <th className="px-3 py-2 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">
                                       Наименование
                                     </th>
                                     <th className="px-3 py-2 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">
@@ -2421,6 +2512,21 @@ export const QualificationWorkSchedule: React.FC<QualificationWorkScheduleProps>
                                           </td>
                                           <td className="px-3 py-2 whitespace-nowrap text-sm text-gray-900">
                                             {level.level}
+                                          </td>
+                                          <td className="px-3 py-2 whitespace-nowrap text-sm text-gray-900">
+                                            {(() => {
+                                              const loggerType = resolveLoggerType(level);
+                                              if (!loggerType || loggerType === '-') {
+                                                return (
+                                                  <span className="text-gray-400 italic">Не указан</span>
+                                                );
+                                              }
+                                              return (
+                                                <span className={`inline-flex items-center px-2 py-0.5 rounded text-xs font-medium ${EquipmentTypeColors[loggerType] || 'bg-gray-100 text-gray-800'}`}>
+                                                  {EquipmentTypeLabels[loggerType] || loggerType}
+                                                </span>
+                                              );
+                                            })()}
                                           </td>
                                           <td className="px-3 py-2 whitespace-nowrap text-sm text-gray-900">
                                             {level.equipmentName ? (
@@ -2568,6 +2674,21 @@ export const QualificationWorkSchedule: React.FC<QualificationWorkScheduleProps>
                                             <div className="flex items-center space-x-2">
                                               {mode !== 'view' && !stage.isCompleted && (
                                                 <>
+                                                  {resolveLoggerType(level) === 'EClerk-M-RHT' && (
+                                                    <button
+                                                      onClick={() => handleEClerkRead(level.id, fileKey)}
+                                                      disabled={!!eclerkReading[fileKey]}
+                                                      className={`inline-flex items-center px-2 py-1 border border-transparent text-xs font-medium rounded ${
+                                                        eclerkReading[fileKey]
+                                                          ? 'text-gray-400 bg-gray-100 cursor-not-allowed'
+                                                          : 'text-violet-700 bg-violet-100 hover:bg-violet-200'
+                                                      }`}
+                                                      title="Получить данные с логгера EClerk-M-RHT, подключённого к USB-порту сервера"
+                                                    >
+                                                      <Download className="w-3 h-3 mr-1" />
+                                                      {eclerkReading[fileKey] ? 'Чтение…' : 'Получить'}
+                                                    </button>
+                                                  )}
                                                   <label className="cursor-pointer">
                                                     <input
                                                       type="file"
@@ -2683,6 +2804,7 @@ export const QualificationWorkSchedule: React.FC<QualificationWorkScheduleProps>
                               <li>В колонке Наименование отображается название логгера</li>
                               <li>Загрузите файлы, подтверждающие снятие логгеров с каждого уровня</li>
                               <li>Поддерживаются файлы: .vi2, .csv, .xls, .xlsx, .pdf</li>
+                              <li>Для логгеров EClerk-M-RHT данные можно получить напрямую с прибора кнопкой «Получить» (прибор должен быть подключён к USB-порту компьютера с сервером)</li>
                               <li>Файлы .vi2, .csv (SX100-T), .xls, .xlsx автоматически обрабатываются и сохраняются в базу данных для анализа</li>
                               <li>XLS файлы должны содержать колонки с датой/временем и температурой (влажность опционально)</li>
                               <li>Поддерживается структура данных логгера с метаданными в верхней части файла</li>

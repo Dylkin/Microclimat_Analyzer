@@ -35,15 +35,23 @@ router.get('/', async (req, res) => {
     const params: any[] = [];
     let paramCount = 1;
     
-    // Добавляем поиск если указан
+    // Добавляем поиск если указан (по наименованию, серийному номеру и типу оборудования)
     if (searchTerm) {
-      query += ` WHERE (me.name ILIKE $${paramCount} OR me.serial_number ILIKE $${paramCount})`;
+      query += ` WHERE (me.name ILIKE $${paramCount} OR me.serial_number ILIKE $${paramCount} OR me.type::text ILIKE $${paramCount})`;
       params.push(`%${searchTerm}%`);
       paramCount++;
     }
     
     query += ` GROUP BY me.id, me.type, me.name, me.serial_number, me.created_at, me.updated_at`;
-    query += ` ORDER BY me.name ${sortOrder === 'desc' ? 'DESC' : 'ASC'}`;
+    if (searchTerm) {
+      // Приоритет сортировки: тип, начинающийся с запроса → тип, содержащий запрос → остальные;
+      // так поиск «E» покажет EClerk-M-RHT первым, а не за сотней Testo
+      query += ` ORDER BY (CASE WHEN me.type::text ILIKE $${paramCount} THEN 0 WHEN me.type::text ILIKE $${paramCount + 1} THEN 1 ELSE 2 END), me.name ${sortOrder === 'desc' ? 'DESC' : 'ASC'}`;
+      params.push(`${searchTerm}%`, `%${searchTerm}%`);
+      paramCount += 2;
+    } else {
+      query += ` ORDER BY me.name ${sortOrder === 'desc' ? 'DESC' : 'ASC'}`;
+    }
     query += ` LIMIT $${paramCount} OFFSET $${paramCount + 1}`;
     params.push(limit, offset);
     
@@ -53,7 +61,7 @@ router.get('/', async (req, res) => {
     let countParamCount = 1;
     
     if (searchTerm) {
-      countQuery += ` WHERE (me.name ILIKE $${countParamCount} OR me.serial_number ILIKE $${countParamCount})`;
+      countQuery += ` WHERE (me.name ILIKE $${countParamCount} OR me.serial_number ILIKE $${countParamCount} OR me.type::text ILIKE $${countParamCount})`;
       countParams.push(`%${searchTerm}%`);
     }
     

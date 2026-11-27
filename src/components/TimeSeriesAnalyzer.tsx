@@ -3075,13 +3075,12 @@ export const TimeSeriesAnalyzer: React.FC<TimeSeriesAnalyzerProps> = ({ files, o
       let conclusionText = '';
       
       if (!hasExceededLimits) {
-        // Температура не выходила за пределы (выделение только у «Открытие/Закрытие двери» и «Результат испытания заданному критерию приемлемости»)
-        conclusionText = `${markersInfo}За время проведения испытания температура за контролируемые пределы не выходила, что соответствует установленному критерию приемлемости (${acceptanceCriterion} мин).\n<b>Результат испытания:</b> ${overallMeetsCriterion ? 'соответствует' : 'не соответствует'}.`;
+        // Температура не выходила за пределы — часть про максимальное время выхода не добавляется
+        conclusionText = `${markersInfo}За время проведения испытания температура за контролируемые пределы не выходила.\n<b>Результаты испытания:</b> ${overallMeetsCriterion ? 'соответствуют' : 'не соответствуют'} заданным критериям приемлемости.`;
       } else {
-        // Температура выходила за пределы (без «зафиксировано логгером» и номера логгера; выделение только у маркеров и «Результат испытания заданному критерию приемлемости»)
+        // Температура выходила за пределы
         const maxTimeText = maxTimeLogger.recoveryTime;
-        const maxTimeMeetsCriterion = maxTimeLogger.meetsCriterion === 'Да' ? 'соответствует' : 'не соответствует';
-        conclusionText = `${markersInfo}За время проведения испытания температура за контролируемые пределы выходила, максимальное время выхода составило ${maxTimeText}, что ${maxTimeMeetsCriterion} установленному критерию приемлемости (${acceptanceCriterion} мин).\n<b>Результат испытания:</b> ${overallMeetsCriterion ? 'соответствует' : 'не соответствует'}.`;
+        conclusionText = `${markersInfo}За время проведения испытания температура за контролируемые пределы выходила, максимальное время выхода составило ${maxTimeText} минут.\n<b>Результаты испытания:</b> ${overallMeetsCriterion ? 'соответствуют' : 'не соответствуют'} заданным критериям приемлемости.`;
       }
 
       setConclusions(conclusionText);
@@ -3193,12 +3192,12 @@ export const TimeSeriesAnalyzer: React.FC<TimeSeriesAnalyzerProps> = ({ files, o
           const maxTimeLogger = validTimes.reduce((max, current) => {
             return current.timeInMilliseconds > max.timeInMilliseconds ? current : max;
           });
-          // Формат Ч:ММ (без слова «минут»), без выделения значения и сопровождающего текста
+          // Формат Ч:ММ, слово «минут» добавляется в текст вывода
           const totalMinutes = Math.floor(maxTimeLogger.timeInMilliseconds / (1000 * 60));
           const hours = Math.floor(totalMinutes / 60);
           const minutes = totalMinutes % 60;
           const maxTimeText = `${hours}:${String(minutes).padStart(2, '0')}`;
-          conclusionText = `<b>Начало испытания:</b> ${startTimeStr}.\n<b>Результат испытания:</b>\nМаксимальное время восстановления температуры при включении электропитания составляет ${maxTimeText}.`;
+          conclusionText = `<b>Начало испытания:</b> ${startTimeStr}.\n<b>Результаты испытания:</b>\nМаксимальное время восстановления температуры при включении электропитания составляет ${maxTimeText} минут.`;
         }
       }
 
@@ -3302,11 +3301,11 @@ export const TimeSeriesAnalyzer: React.FC<TimeSeriesAnalyzerProps> = ({ files, o
           const minTimeLogger = validTimes.reduce((min, current) => {
             return current.timeInMinutes < min.timeInMinutes ? current : min;
           });
-          // Формат Ч:ММ (без слова «минут»), без выделения значения и сопровождающего текста
+          // Формат Ч:ММ, слово «минут» добавляется в текст вывода
           const hours = Math.floor(minTimeLogger.timeInMinutes / 60);
           const minutes = minTimeLogger.timeInMinutes % 60;
           const timeText = `${hours}:${String(minutes).padStart(2, '0')}`;
-          conclusionText = `<b>Начало испытания:</b> ${startTimeStr}.\n<b>Результат испытания:</b>\nМинимальное время поддержания температуры при отключении электропитания составляет ${timeText}.`;
+          conclusionText = `<b>Начало испытания:</b> ${startTimeStr}.\n<b>Результаты испытания:</b>\nМинимальное время поддержания температуры при отключении электропитания составляет ${timeText} минут.`;
         }
       }
 
@@ -4666,7 +4665,7 @@ export const TimeSeriesAnalyzer: React.FC<TimeSeriesAnalyzerProps> = ({ files, o
                     Время восстановления до заданного диапазона температур, (час: мин)
                   </th>
                   <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">
-                    Соответствует критерию
+                    Соответствие критериям
                   </th>
                 </tr>
               </thead>
@@ -4748,7 +4747,7 @@ export const TimeSeriesAnalyzer: React.FC<TimeSeriesAnalyzerProps> = ({ files, o
               <textarea
                 value={conclusions}
                 onChange={(e) => setConclusions(e.target.value)}
-                className="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500"
+                className="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500 text-justify"
                 rows={4}
                 placeholder="Введите выводы по результатам анализа..."
               />

@@ -1,0 +1,2 @@
+target/*
+!target/eclerk-reader-jar-with-dependencies.jar
