@@ -36,7 +36,7 @@ interface HidDeviceLike {
   readonly opened: boolean;
   open(): Promise<void>;
   close(): Promise<void>;
-  sendReport(reportId: number, data: BufferSource): Promise<void>;
+  sendReport(reportId: number, data: Uint8Array): Promise<void>;
   addEventListener(type: 'inputreport', listener: (event: { reportId: number; data: DataView }) => void): void;
 }
 
@@ -62,15 +62,34 @@ const isEClerkDevice = (d: HidDeviceLike) => d.vendorId === VID && PIDS.includes
 /** ID выходных отчётов коллекций устройства (из дескриптора HID). */
 function outputReportIds(device: HidDeviceLike): Set<number> {
   const ids = new Set<number>();
-  const collections = (device as unknown as {
-    collections?: Array<{ outputReports?: Array<{ reportId?: number }> }>;
-  }).collections;
-  for (const col of collections ?? []) {
+  for (const col of hidCollections(device)) {
     for (const rep of col.outputReports ?? []) {
       ids.add(rep.reportId ?? 0);
     }
   }
   return ids;
+}
+
+interface HidCollectionLike {
+  usagePage?: number;
+  usage?: number;
+  inputReports?: Array<{ reportId?: number }>;
+  outputReports?: Array<{ reportId?: number }>;
+  featureReports?: Array<{ reportId?: number }>;
+}
+
+function hidCollections(device: HidDeviceLike): HidCollectionLike[] {
+  return (device as unknown as { collections?: HidCollectionLike[] }).collections ?? [];
+}
+
+/** Краткое описание устройства для диагностики ошибок. */
+function describeDevice(device: HidDeviceLike): string {
+  const name = (device as unknown as { productName?: string }).productName || 'unknown';
+  const cols = hidCollections(device).map(c => {
+    const ids = (arr?: Array<{ reportId?: number }>) => (arr ?? []).map(r => hex(r.reportId ?? 0)).join('/') || '-';
+    return `up=${c.usagePage?.toString(16)}/${c.usage?.toString(16)} in[${ids(c.inputReports)}] out[${ids(c.outputReports)}] feat[${ids(c.featureReports)}]`;
+  });
+  return `${name} (VID ${hex(device.vendorId)}, PID ${hex(device.productId)}): ${cols.join('; ') || 'коллекции недоступны'}`;
 }
 
 /**
@@ -125,8 +144,9 @@ async function withEClerkTransport<T>(fn: (transport: HidTransport) => Promise<T
   }
 
   if (lastError) {
+    const details = candidates.map(describeDevice).join(' | ');
     throw new Error(
-      `${lastError.message} Проверьте, что прибор не занят другой программой (EClerk 2.0 и т.п.).`
+      `${lastError.message} Проверьте, что прибор не занят другой программой (EClerk 2.0 и т.п.). Устройство: ${details}`
     );
   }
   throw new Error('Прибор EClerk не найден (VID 0x04D8, PID 0x003F/0x0204)');
@@ -175,6 +195,37 @@ class HidTransport {
     });
   }
 
+  /** Способ отправки: «auto» — определить по результату первой отправки. */
+  private framing: 'auto' | 'numbered' | 'unnumbered' = 'auto';
+
+  /**
+   * Отправить отчёт. Два варианта фрейминга (дескрипторы приборов отличаются):
+   *  - нумерованный: sendReport(cmd, [cmd, …]) → на проводе [cmd, cmd, …];
+   *  - ненумерованный: sendReport(0, [cmd, cmd, …]) → те же байты на проводе.
+   * Первый вариант — как hid4java; если браузер отклоняет («Failed to write the report»),
+   * пробуем ненумерованный и запоминаем выбор.
+   */
+  private async sendFrame(cmd: number, frame: Uint8Array): Promise<void> {
+    if (this.framing === 'unnumbered') {
+      const prefixed = new Uint8Array(frame.length + 1);
+      prefixed[0] = cmd;
+      prefixed.set(frame, 1);
+      await this.device.sendReport(0, prefixed);
+      return;
+    }
+    try {
+      await this.device.sendReport(cmd, frame);
+      this.framing = 'numbered';
+    } catch (e) {
+      if (this.framing !== 'auto') throw e;
+      const prefixed = new Uint8Array(frame.length + 1);
+      prefixed[0] = cmd;
+      prefixed.set(frame, 1);
+      await this.device.sendReport(0, prefixed);
+      this.framing = 'unnumbered';
+    }
+  }
+
   /**
    * Запрос-ответ. Возвращает нормализованный ответ [cmd, 0x40, N, данные…].
    * Ответы с чужим кодом команды пропускаются (до attempts раз).
@@ -191,8 +242,7 @@ class HidTransport {
     if (args.length > 0 && PAD0) frame[p++] = 0;
     for (const a of args) frame[p++] = a & 0xff;
 
-    // reportId = коду команды: браузер подставит его первым байтом отчёта
-    await this.device.sendReport(cmd, frame);
+    await this.sendFrame(cmd, frame);
 
     const attempts = 25;
     for (let i = 0; i < attempts; i++) {
