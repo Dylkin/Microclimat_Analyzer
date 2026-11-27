@@ -57,36 +57,87 @@ function hidApi(): HidLike {
 
 const hex = (v: number) => '0x' + v.toString(16).toUpperCase().padStart(2, '0');
 
-/** Подключение к первому найденному/выбранному прибору EClerk-M. */
-async function openEClerkDevice(): Promise<HidDeviceLike> {
+const isEClerkDevice = (d: HidDeviceLike) => d.vendorId === VID && PIDS.includes(d.productId);
+
+/** ID выходных отчётов коллекций устройства (из дескриптора HID). */
+function outputReportIds(device: HidDeviceLike): Set<number> {
+  const ids = new Set<number>();
+  const collections = (device as unknown as {
+    collections?: Array<{ outputReports?: Array<{ reportId?: number }> }>;
+  }).collections;
+  for (const col of collections ?? []) {
+    for (const rep of col.outputReports ?? []) {
+      ids.add(rep.reportId ?? 0);
+    }
+  }
+  return ids;
+}
+
+/**
+ * Подключение к прибору EClerk-M. Устройство может expose несколько HID-коллекций;
+ * открываем ту, чьи выходные отчёты содержат коды наших команд, и проверяем
+ * связь чтением статуса. Перебираем кандидатов, пока один не ответит.
+ */
+async function withEClerkTransport<T>(fn: (transport: HidTransport) => Promise<T>): Promise<T> {
   const hid = hidApi();
 
   // Ранее авторизованные устройства (без повторного диалога выбора)
-  const granted = (await hid.getDevices()).filter(
-    d => d.vendorId === VID && PIDS.includes(d.productId)
-  );
-  let device = granted[0];
+  let candidates = (await hid.getDevices()).filter(isEClerkDevice);
 
-  if (!device) {
+  if (candidates.length === 0) {
     const picked = await hid.requestDevice({
       filters: PIDS.map(pid => ({ vendorId: VID, productId: pid }))
     });
-    device = picked[0];
-    if (!device) {
+    candidates = picked.filter(isEClerkDevice);
+    if (candidates.length === 0) {
       throw new Error('Прибор не выбран');
     }
   }
 
-  if (!device.opened) {
-    await device.open();
+  // Сначала пробуем устройства, у которых в дескрипторе есть выходные отчёты с кодами команд
+  candidates = [...candidates].sort((a, b) => {
+    const score = (d: HidDeviceLike) => {
+      const ids = outputReportIds(d);
+      return (ids.has(GET_DEVICE_TYPE) || ids.has(GET_STATUS) ? 0 : 1);
+    };
+    return score(a) - score(b);
+  });
+
+  let lastError: Error | null = null;
+  for (const device of candidates) {
+    try {
+      if (!device.opened) {
+        await device.open();
+      }
+      const transport = new HidTransport(device);
+      // Проба: чтение статуса. Если коллекция не та (нет таких выходных отчётов) —
+      // sendReport бросит «Failed to write the report», пробуем следующего кандидата.
+      await transport.request(GET_STATUS);
+      try {
+        return await fn(transport);
+      } finally {
+        await device.close().catch(() => undefined);
+      }
+    } catch (e) {
+      lastError = e instanceof Error ? e : new Error(String(e));
+      await device.close().catch(() => undefined);
+    }
   }
-  return device;
+
+  if (lastError) {
+    throw new Error(
+      `${lastError.message} Проверьте, что прибор не занят другой программой (EClerk 2.0 и т.п.).`
+    );
+  }
+  throw new Error('Прибор EClerk не найден (VID 0x04D8, PID 0x003F/0x0204)');
 }
 
 /** Очередь входящих HID-отчётов для запрос-ответного обмена. */
 class HidTransport {
   private queue: DataView[] = [];
   private waiter: ((report: DataView) => void) | null = null;
+  /** Очередь запросов: обмен строго последовательный, один запрос — один ответ. */
+  private chain: Promise<unknown> = Promise.resolve();
 
   constructor(private device: HidDeviceLike) {
     device.addEventListener('inputreport', (event) => {
@@ -98,6 +149,13 @@ class HidTransport {
         this.queue.push(event.data);
       }
     });
+  }
+
+  /** Выполнить задачу в общей очереди запросов к устройству. */
+  private exclusive<T>(task: () => Promise<T>): Promise<T> {
+    const result = this.chain.then(task, task);
+    this.chain = result.catch(() => undefined);
+    return result;
   }
 
   private nextReport(timeoutMs: number): Promise<DataView | null> {
@@ -120,8 +178,13 @@ class HidTransport {
   /**
    * Запрос-ответ. Возвращает нормализованный ответ [cmd, 0x40, N, данные…].
    * Ответы с чужим кодом команды пропускаются (до attempts раз).
+   * Запросы выполняются строго последовательно.
    */
-  async request(cmd: number, args: number[] = []): Promise<DataView> {
+  request(cmd: number, args: number[] = []): Promise<DataView> {
+    return this.exclusive(() => this.requestImpl(cmd, args));
+  }
+
+  private async requestImpl(cmd: number, args: number[]): Promise<DataView> {
     const frame = new Uint8Array(1 + (args.length > 0 && PAD0 ? 1 : 0) + args.length);
     frame[0] = cmd;
     let p = 1;
@@ -365,9 +428,7 @@ async function readSession(
 
 /** Только данные прибора (модель, имя, серийный номер, прошивка) — без чтения архива. */
 export async function readEClerkDeviceInfo(): Promise<EClerkReadResult> {
-  const device = await openEClerkDevice();
-  try {
-    const transport = new HidTransport(device);
+  return withEClerkTransport(async (transport) => {
     const [type, config, serial, firmware, status] = await Promise.all([
       readDeviceType(transport),
       readConfig(transport),
@@ -386,16 +447,12 @@ export async function readEClerkDeviceInfo(): Promise<EClerkReadResult> {
       sensorIndex: type.sensorIndex
     };
     return { device: info, measurements: [] };
-  } finally {
-    await device.close().catch(() => undefined);
-  }
+  });
 }
 
 /** Прочитать весь архив измерений (все сессии подряд). */
 export async function readEClerkArchive(): Promise<EClerkReadResult> {
-  const device = await openEClerkDevice();
-  try {
-    const transport = new HidTransport(device);
+  return withEClerkTransport(async (transport) => {
     const [type, config, serial, firmware, status] = await Promise.all([
       readDeviceType(transport),
       readConfig(transport),
@@ -420,7 +477,5 @@ export async function readEClerkArchive(): Promise<EClerkReadResult> {
       measurements.push(...await readSession(transport, session, config.periodSeconds, type.channels, type.sensorIndex));
     }
     return { device: info, measurements };
-  } finally {
-    await device.close().catch(() => undefined);
-  }
+  });
 }
