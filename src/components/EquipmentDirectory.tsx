@@ -766,7 +766,7 @@ const EquipmentDirectory: React.FC = () => {
                     ? 'text-gray-400 bg-gray-100 cursor-not-allowed'
                     : 'text-violet-700 bg-violet-100 hover:bg-violet-200 focus:ring-violet-500'
                 }`}
-                title="Получить наименование и серийный номер с логгера EClerk-M-RHT, подключённого к USB-порту сервера"
+                title="Получить наименование и серийный номер с логгера EClerk-M-RHT, подключённого к USB-порту этого компьютера (Chrome/Edge)"
               >
                 {eclerkInfoLoading ? (
                   <Loader className="w-4 h-4 mr-2 animate-spin" />

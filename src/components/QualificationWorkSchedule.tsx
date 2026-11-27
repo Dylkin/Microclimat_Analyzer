@@ -1912,7 +1912,7 @@ export const QualificationWorkSchedule: React.FC<QualificationWorkScheduleProps>
     }
   };
 
-  // Чтение данных с логгера EClerk-M-RHT, подключённого к USB-порту сервера
+  // Чтение данных с логгера EClerk-M-RHT, подключённого к USB-порту локального компьютера (WebHID)
   const handleEClerkRead = async (levelId: string, fileKey: string) => {
     if (eclerkReading[fileKey]) return;
 
@@ -2683,7 +2683,7 @@ export const QualificationWorkSchedule: React.FC<QualificationWorkScheduleProps>
                                                           ? 'text-gray-400 bg-gray-100 cursor-not-allowed'
                                                           : 'text-violet-700 bg-violet-100 hover:bg-violet-200'
                                                       }`}
-                                                      title="Получить данные с логгера EClerk-M-RHT, подключённого к USB-порту сервера"
+                                                      title="Получить данные с логгера EClerk-M-RHT, подключённого к USB-порту этого компьютера (Chrome/Edge)"
                                                     >
                                                       <Download className="w-3 h-3 mr-1" />
                                                       {eclerkReading[fileKey] ? 'Чтение…' : 'Получить'}
@@ -2804,7 +2804,7 @@ export const QualificationWorkSchedule: React.FC<QualificationWorkScheduleProps>
                               <li>В колонке Наименование отображается название логгера</li>
                               <li>Загрузите файлы, подтверждающие снятие логгеров с каждого уровня</li>
                               <li>Поддерживаются файлы: .vi2, .csv, .xls, .xlsx, .pdf</li>
-                              <li>Для логгеров EClerk-M-RHT данные можно получить напрямую с прибора кнопкой «Получить» (прибор должен быть подключён к USB-порту компьютера с сервером)</li>
+                              <li>Для логгеров EClerk-M-RHT данные можно получить напрямую с прибора кнопкой «Получить» (прибор должен быть подключён к USB-порту этого компьютера; браузер Chrome/Edge)</li>
                               <li>Файлы .vi2, .csv (SX100-T), .xls, .xlsx автоматически обрабатываются и сохраняются в базу данных для анализа</li>
                               <li>XLS файлы должны содержать колонки с датой/временем и температурой (влажность опционально)</li>
                               <li>Поддерживается структура данных логгера с метаданными в верхней части файла</li>

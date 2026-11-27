@@ -1,4 +1,4 @@
-import { apiClient } from './apiClient';
+import { readEClerkArchive, readEClerkDeviceInfo } from './eclerkHid';
 
 export interface EClerkDevice {
   model: string;
@@ -8,6 +8,7 @@ export interface EClerkDevice {
   status: number;
   periodSeconds: number;
   channels: number;
+  sensorIndex?: number;
 }
 
 export interface EClerkMeasurement {
@@ -22,17 +23,17 @@ export interface EClerkReadResult {
 }
 
 /**
- * Чтение архива с логгера EClerk-M-RHT, подключённого к USB-порту сервера.
- * Бэкенд запускает Java-утилиту (eclerk-reader) и возвращает JSON.
+ * Чтение архива с логгера EClerk-M-RHT, подключённого к USB-порту
+ * локального компьютера пользователя (WebHID, см. eclerkHid.ts).
  */
 class EClerkService {
   async readArchive(): Promise<EClerkReadResult> {
-    return apiClient.get<EClerkReadResult>('/eclerk/read');
+    return readEClerkArchive();
   }
 
   /** Только данные прибора (модель, имя, серийный номер, прошивка) — без чтения архива. */
   async readDeviceInfo(): Promise<EClerkReadResult> {
-    return apiClient.get<EClerkReadResult>('/eclerk/info');
+    return readEClerkDeviceInfo();
   }
 }
 
