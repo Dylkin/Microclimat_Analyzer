@@ -5031,8 +5031,9 @@ export const TimeSeriesAnalyzer: React.FC<TimeSeriesAnalyzerProps> = ({ files, o
             <div className="flex items-center justify-end">
               <button
                 onClick={handleInvestigate}
-                className="px-3 py-2 bg-indigo-600 text-white rounded-lg hover:bg-indigo-700 transition-colors text-sm"
-                title="Сформировать XLSX по данным графика"
+                disabled
+                className="px-3 py-2 bg-indigo-600 text-white rounded-lg text-sm opacity-50 cursor-not-allowed"
+                title="Сформировать XLSX по данным графика (временно недоступно)"
               >
                 Исследовать
               </button>

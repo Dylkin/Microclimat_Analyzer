@@ -201,16 +201,15 @@ class HidTransport {
   /**
    * Отправить отчёт. Два варианта фрейминга (дескрипторы приборов отличаются):
    *  - нумерованный: sendReport(cmd, [cmd, …]) → на проводе [cmd, cmd, …];
-   *  - ненумерованный: sendReport(0, [cmd, cmd, …]) → те же байты на проводе.
+   *  - ненумерованный: sendReport(0, [cmd, …]) → Chrome подставит первым байтом
+   *    0x00 (placeholder Windows), на проводе [00, cmd, …]. Прибор всегда пропускает
+   *    первый байт отчёта, поэтому дублировать cmd не нужно.
    * Первый вариант — как hid4java; если браузер отклоняет («Failed to write the report»),
    * пробуем ненумерованный и запоминаем выбор.
    */
   private async sendFrame(cmd: number, frame: Uint8Array): Promise<void> {
     if (this.framing === 'unnumbered') {
-      const prefixed = new Uint8Array(frame.length + 1);
-      prefixed[0] = cmd;
-      prefixed.set(frame, 1);
-      await this.device.sendReport(0, prefixed);
+      await this.device.sendReport(0, frame);
       return;
     }
     try {
@@ -218,17 +217,15 @@ class HidTransport {
       this.framing = 'numbered';
     } catch (e) {
       if (this.framing !== 'auto') throw e;
-      const prefixed = new Uint8Array(frame.length + 1);
-      prefixed[0] = cmd;
-      prefixed.set(frame, 1);
-      await this.device.sendReport(0, prefixed);
+      await this.device.sendReport(0, frame);
       this.framing = 'unnumbered';
     }
   }
 
   /**
    * Запрос-ответ. Возвращает нормализованный ответ [cmd, 0x40, N, данные…].
-   * Ответы с чужим кодом команды пропускаются (до attempts раз).
+   * Ответы с чужим кодом команды пропускаются (до attempts раз), эхо
+   * отправленного отчёта (байт [1] равен cmd, а не 0x40) игнорируется.
    * Запросы выполняются строго последовательно.
    */
   request(cmd: number, args: number[] = []): Promise<DataView> {
@@ -245,16 +242,38 @@ class HidTransport {
     await this.sendFrame(cmd, frame);
 
     const attempts = 25;
+    const seen: string[] = [];
     for (let i = 0; i < attempts; i++) {
       const r = await this.nextReport(200);
       if (!r || r.byteLength === 0) continue;
-      if (r.getUint8(0) === cmd) return r; // [cmd, …]
-      if (r.byteLength > 1 && r.getUint8(0) === 0 && r.getUint8(1) === cmd) {
-        return new DataView(r.buffer, r.byteOffset + 1, r.byteLength - 1); // [0, cmd, …]
+      // Варианты фрейминга ответа: [cmd, 0x40, N, …] либо [0x00, cmd, 0x40, N, …]
+      let normalized: DataView | null = null;
+      if (r.getUint8(0) === cmd) {
+        normalized = r;
+      } else if (r.byteLength > 1 && r.getUint8(0) === 0 && r.getUint8(1) === cmd) {
+        normalized = new DataView(r.buffer, r.byteOffset + 1, r.byteLength - 1);
       }
+      if (!normalized) {
+        if (seen.length < 5) seen.push(bytesToHex(r));
+        continue;
+      }
+      // Настоящий ответ всегда [cmd, 0x40, N, …]. Совпадение [1] с cmd — эхо
+      // нашего же отчёта (прошивка возвращает отправленный фрейм) — пропускаем.
+      if (normalized.byteLength < 2 || normalized.getUint8(1) !== 0x40) {
+        if (seen.length < 5) seen.push(bytesToHex(r));
+        continue;
+      }
+      return normalized;
     }
-    throw new Error(`Нет ответа на команду ${hex(cmd)}`);
+    const detail = seen.length ? ` Получено: ${seen.join(', ')}` : '';
+    throw new Error(`Нет ответа на команду ${hex(cmd)}.${detail}`);
   }
+}
+
+function bytesToHex(v: DataView): string {
+  const parts: string[] = [];
+  for (let i = 0; i < v.byteLength; i++) parts.push(v.getUint8(i).toString(16).padStart(2, '0'));
+  return parts.join(' ');
 }
 
 /** Блочное чтение (GET_MFT / GET_CONFIG): кусками до CHUNK байт. */
