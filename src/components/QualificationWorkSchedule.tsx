@@ -13,6 +13,8 @@ import { XLSParser } from '../utils/xlsParser';
 import { SX100TCsvParser } from '../utils/sx100tCsvParser';
 import { EClerkCsvParser } from '../utils/eclerkCsvParser';
 import { eclerkService, buildEClerkCsv, buildEClerkFileName } from '../utils/eclerkService';
+import { TestoCsvParser } from '../utils/testoCsvParser';
+import { testoService, buildTestoCsv, buildTestoFileName } from '../utils/testoService';
 import { loggerDataService } from '../utils/loggerDataService';
 import { useAuth } from '../contexts/AuthContext';
 import {
@@ -1624,7 +1626,11 @@ export const QualificationWorkSchedule: React.FC<QualificationWorkScheduleProps>
             });
         const csvText = new TextDecoder('utf-8').decode(csvBuffer);
 
-        if (EClerkCsvParser.isEClerkFile(csvText)) {
+        if (TestoCsvParser.isTestoFile(csvText)) {
+          console.log('Используем Testo 174 CSV парсер');
+          const testoCsvParser = new TestoCsvParser();
+          parsedData = await testoCsvParser.parseFile(file);
+        } else if (EClerkCsvParser.isEClerkFile(csvText)) {
           console.log('Используем EClerk-M-RHT CSV парсер');
           const eclerkCsvParser = new EClerkCsvParser();
           parsedData = await eclerkCsvParser.parseFile(file);
@@ -1912,25 +1918,26 @@ export const QualificationWorkSchedule: React.FC<QualificationWorkScheduleProps>
     }
   };
 
-  // Чтение данных с логгера EClerk-M-RHT, подключённого к USB-порту локального компьютера (WebHID)
-  const handleEClerkRead = async (levelId: string, fileKey: string) => {
+  // Чтение данных с логгера (EClerk-M-RHT или Testo 174T/H), подключённого к USB-порту локального компьютера
+  const handleLoggerUsbRead = async (levelId: string, fileKey: string, loggerType: EquipmentType) => {
     if (eclerkReading[fileKey]) return;
 
     setEclerkReading(prev => ({ ...prev, [fileKey]: true }));
     setError(null);
     try {
-      const result = await eclerkService.readArchive();
+      const isTesto = loggerType === 'Testo 174T' || loggerType === 'Testo 174H';
+      const result = isTesto ? await testoService.readArchive() : await eclerkService.readArchive();
 
       if (!result.measurements || result.measurements.length === 0) {
         throw new Error('В архиве логгера нет измерений');
       }
 
       const firstTime = new Date(result.measurements[0].time);
-      const fileName = buildEClerkFileName(
-        result.device?.serial || '',
-        isNaN(firstTime.getTime()) ? new Date() : firstTime
-      );
-      const csv = buildEClerkCsv(result);
+      const stampDate = isNaN(firstTime.getTime()) ? new Date() : firstTime;
+      const fileName = isTesto
+        ? buildTestoFileName(result.device?.model || String(loggerType), result.device?.serial || '', stampDate)
+        : buildEClerkFileName(result.device?.serial || '', stampDate);
+      const csv = isTesto ? buildTestoCsv(result) : buildEClerkCsv(result);
       const file = new File([csv], fileName, { type: 'text/csv' });
 
       // Помещаем файл в общий пайплайн: отображение в таблице, загрузка в Storage, парсинг и сохранение в БД
@@ -1945,8 +1952,8 @@ export const QualificationWorkSchedule: React.FC<QualificationWorkScheduleProps>
 
       await handleFileParsing(fileKey, file, '.csv');
     } catch (err) {
-      console.error('QualificationWorkSchedule: Ошибка чтения логгера EClerk:', err);
-      setError(`Ошибка чтения логгера EClerk-M-RHT: ${err instanceof Error ? err.message : 'Неизвестная ошибка'}`);
+      console.error('QualificationWorkSchedule: Ошибка чтения логгера:', err);
+      setError(`Ошибка чтения логгера ${loggerType}: ${err instanceof Error ? err.message : 'Неизвестная ошибка'}`);
     } finally {
       setEclerkReading(prev => ({
         ...prev,
@@ -2674,16 +2681,16 @@ export const QualificationWorkSchedule: React.FC<QualificationWorkScheduleProps>
                                             <div className="flex items-center space-x-2">
                                               {mode !== 'view' && !stage.isCompleted && (
                                                 <>
-                                                  {resolveLoggerType(level) === 'EClerk-M-RHT' && (
+                                                  {(['EClerk-M-RHT', 'Testo 174T', 'Testo 174H'] as EquipmentType[]).includes(resolveLoggerType(level) as EquipmentType) && (
                                                     <button
-                                                      onClick={() => handleEClerkRead(level.id, fileKey)}
+                                                      onClick={() => handleLoggerUsbRead(level.id, fileKey, resolveLoggerType(level) as EquipmentType)}
                                                       disabled={!!eclerkReading[fileKey]}
                                                       className={`inline-flex items-center px-2 py-1 border border-transparent text-xs font-medium rounded ${
                                                         eclerkReading[fileKey]
                                                           ? 'text-gray-400 bg-gray-100 cursor-not-allowed'
                                                           : 'text-violet-700 bg-violet-100 hover:bg-violet-200'
                                                       }`}
-                                                      title="Получить данные с логгера EClerk-M-RHT, подключённого к USB-порту этого компьютера (Chrome/Edge)"
+                                                      title={`Получить данные с логгера ${resolveLoggerType(level)}, подключённого к USB-порту этого компьютера (Chrome/Edge)`}
                                                     >
                                                       <Download className="w-3 h-3 mr-1" />
                                                       {eclerkReading[fileKey] ? 'Чтение…' : 'Получить'}
@@ -2804,7 +2811,7 @@ export const QualificationWorkSchedule: React.FC<QualificationWorkScheduleProps>
                               <li>В колонке Наименование отображается название логгера</li>
                               <li>Загрузите файлы, подтверждающие снятие логгеров с каждого уровня</li>
                               <li>Поддерживаются файлы: .vi2, .csv, .xls, .xlsx, .pdf</li>
-                              <li>Для логгеров EClerk-M-RHT данные можно получить напрямую с прибора кнопкой «Получить» (прибор должен быть подключён к USB-порту этого компьютера; браузер Chrome/Edge)</li>
+                              <li>Для логгеров EClerk-M-RHT и Testo 174T/H данные можно получить напрямую с прибора кнопкой «Получить» (прибор должен быть подключён к USB-порту этого компьютера; браузер Chrome/Edge; для testo 174 требуется драйвер FTDI с виртуальным COM-портом)</li>
                               <li>Файлы .vi2, .csv (SX100-T), .xls, .xlsx автоматически обрабатываются и сохраняются в базу данных для анализа</li>
                               <li>XLS файлы должны содержать колонки с датой/временем и температурой (влажность опционально)</li>
                               <li>Поддерживается структура данных логгера с метаданными в верхней части файла</li>

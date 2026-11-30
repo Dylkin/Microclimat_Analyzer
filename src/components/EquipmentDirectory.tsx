@@ -3,6 +3,7 @@ import { Wrench, Plus, Edit2, Trash2, Save, X, Search, Eye, AlertTriangle, Loade
 import { Equipment, EquipmentType, EquipmentTypeLabels, EquipmentTypeColors, CreateEquipmentData, EquipmentVerification } from '../types/Equipment';
 import { equipmentService } from '../utils/equipmentService';
 import { eclerkService } from '../utils/eclerkService';
+import { testoService } from '../utils/testoService';
 import { apiClient } from '../utils/apiClient';
 
 const EquipmentDirectory: React.FC = () => {
@@ -278,13 +279,15 @@ const EquipmentDirectory: React.FC = () => {
     setViewingEquipment(equipment);
   };
 
-  // Чтение наименования и серийного номера с логгера EClerk-M-RHT по USB
+  // Чтение наименования и серийного номера с логгера (EClerk-M-RHT или Testo 174T/H) по USB
   const handleEClerkGetInfo = async () => {
     if (eclerkInfoLoading) return;
     setEclerkInfoLoading(true);
     setError(null);
+    const currentType = editingEquipment ? editEquipment.type : newEquipment.type;
     try {
-      const result = await eclerkService.readDeviceInfo();
+      const isTesto = currentType === 'Testo 174T' || currentType === 'Testo 174H';
+      const result = isTesto ? await testoService.readDeviceInfo() : await eclerkService.readDeviceInfo();
       const device = result.device;
       if (!device) {
         throw new Error('Прибор не вернул данные');
@@ -305,7 +308,7 @@ const EquipmentDirectory: React.FC = () => {
         }));
       }
     } catch (err) {
-      setError(`Ошибка чтения логгера EClerk-M-RHT: ${err instanceof Error ? err.message : 'Неизвестная ошибка'}`);
+      setError(`Ошибка чтения логгера ${currentType}: ${err instanceof Error ? err.message : 'Неизвестная ошибка'}`);
     } finally {
       setEclerkInfoLoading(false);
     }
@@ -754,8 +757,8 @@ const EquipmentDirectory: React.FC = () => {
             </div>
           </div>
 
-          {/* Кнопка чтения наименования и серийного номера с логгера EClerk-M-RHT по USB */}
-          {(editingEquipment ? editEquipment.type : newEquipment.type) === 'EClerk-M-RHT' && (
+          {/* Кнопка чтения наименования и серийного номера с логгера по USB */}
+          {(['EClerk-M-RHT', 'Testo 174T', 'Testo 174H'] as EquipmentType[]).includes(editingEquipment ? editEquipment.type : newEquipment.type) && (
             <div className="mt-4 flex justify-end">
               <button
                 type="button"
@@ -766,7 +769,7 @@ const EquipmentDirectory: React.FC = () => {
                     ? 'text-gray-400 bg-gray-100 cursor-not-allowed'
                     : 'text-violet-700 bg-violet-100 hover:bg-violet-200 focus:ring-violet-500'
                 }`}
-                title="Получить наименование и серийный номер с логгера EClerk-M-RHT, подключённого к USB-порту этого компьютера (Chrome/Edge)"
+                title={`Получить наименование и серийный номер с логгера ${editingEquipment ? editEquipment.type : newEquipment.type}, подключённого к USB-порту этого компьютера (Chrome/Edge)`}
               >
                 {eclerkInfoLoading ? (
                   <Loader className="w-4 h-4 mr-2 animate-spin" />

@@ -14,7 +14,7 @@ export interface EClerkDevice {
 export interface EClerkMeasurement {
   time: string; // ISO local time прибора, например "2026-11-20T13:20:00"
   temperature: number;
-  humidity: number;
+  humidity?: number; // отсутствует у одноканальных логгеров (testo 174T)
 }
 
 export interface EClerkReadResult {
@@ -73,8 +73,9 @@ export function buildEClerkCsv(result: EClerkReadResult): string {
   for (const m of measurements) {
     const d = new Date(m.time);
     if (isNaN(d.getTime())) continue;
+    const humidityPart = m.humidity !== undefined ? `;${m.humidity.toFixed(2)}` : '';
     lines.push(
-      `${formatRowTime(d)};${m.temperature.toFixed(2)};${m.humidity.toFixed(2)}`
+      `${formatRowTime(d)};${m.temperature.toFixed(2)}${humidityPart}`
     );
   }
 
