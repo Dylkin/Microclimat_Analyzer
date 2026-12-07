@@ -163,6 +163,11 @@ const DataCollectionDevicesPage: React.FC = () => {
     return value.toFixed(6);
   };
 
+  const formatDateTime = (value?: string | Date) => {
+    if (!value) return '—';
+    return new Date(value).toLocaleString('ru-RU', { dateStyle: 'short', timeStyle: 'short' });
+  };
+
   const getMapUrl = (lat?: number, lon?: number) => {
     if (lat === undefined || lon === undefined) return '#';
     return `https://www.openstreetmap.org/?mlat=${lat}&mlon=${lon}#map=16/${lat}/${lon}`;
@@ -388,9 +393,16 @@ const DataCollectionDevicesPage: React.FC = () => {
                   </td>
                   <td className="px-6 py-4 whitespace-nowrap text-sm text-gray-600">
                     {device.gpsLatitude !== undefined && device.gpsLongitude !== undefined ? (
-                      <div className="flex items-center space-x-1 text-green-600">
-                        <MapPin className="w-4 h-4" />
-                        <span className="font-mono text-xs">{formatCoordinate(device.gpsLatitude)}, {formatCoordinate(device.gpsLongitude)}</span>
+                      <div className="space-y-0.5">
+                        <div className="flex items-center space-x-1 text-green-600">
+                          <MapPin className="w-4 h-4" />
+                          <span className="font-mono text-xs">{formatCoordinate(device.gpsLatitude)}, {formatCoordinate(device.gpsLongitude)}</span>
+                        </div>
+                        {device.gpsUpdatedAt && (
+                          <div className="text-xs text-gray-500">
+                            {formatDateTime(device.gpsUpdatedAt)}
+                          </div>
+                        )}
                       </div>
                     ) : (
                       <span className="text-gray-400">—</span>
