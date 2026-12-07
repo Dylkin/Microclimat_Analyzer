@@ -164,6 +164,8 @@ const main = async () => {
           if (file === '20261207000000_add_data_collection_devices.sql') return true;
           // Переименование login в imei_modem и добавление GPS координат
           if (file === '20261207000001_rename_login_to_imei_and_add_gps.sql') return true;
+          // Поле vacation_days для должностей и таблица периодов отпусков
+          if (file === '20261207160000_add_vacation_days_and_periods.sql') return true;
 
           // Явно пропускаем проблемные/дублирующие миграции,
           // которые в standalone-режиме PostgreSQL вызывают ошибки:
