@@ -28,6 +28,19 @@ const getYearFromDate = (dateStr: string): number => {
   return Number(dateStr.slice(0, 4));
 };
 
+const formatDate = (value: unknown): string => {
+  if (value == null) return '';
+  if (typeof value === 'string') return value.length >= 10 ? value.slice(0, 10) : value;
+  if (value instanceof Date) {
+    const y = value.getFullYear();
+    const m = String(value.getMonth() + 1).padStart(2, '0');
+    const d = String(value.getDate()).padStart(2, '0');
+    return `${y}-${m}-${d}`;
+  }
+  const s = String(value);
+  return s.length >= 10 ? s.slice(0, 10) : s;
+};
+
 interface PeriodRow {
   id: string;
   position_id: string;
@@ -88,7 +101,7 @@ router.get('/', async (req, res) => {
         departmentId: row.department_id,
         name: row.name,
         salary: Number(row.salary),
-        salaryEffectiveFrom: row.salary_effective_from ? String(row.salary_effective_from).slice(0, 10) : '',
+        salaryEffectiveFrom: formatDate(row.salary_effective_from),
         isDefault: row.is_default,
         archived: row.archived === true,
         employeeCount: Number(row.employee_count ?? 1),
