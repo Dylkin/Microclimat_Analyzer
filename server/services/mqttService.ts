@@ -80,6 +80,11 @@ export const initMqttClient = () => {
   client.on('message', async (topic, message) => {
     try {
       console.log(`📨 MQTT сообщение: ${topic}`);
+      const rawPayload = message.toString();
+      await pool.query(
+        'INSERT INTO mqtt_log (topic, payload) VALUES ($1, $2)',
+        [topic, rawPayload]
+      );
       const match = topic.match(/devices\/([^/]+)\/gps/);
       if (!match) return;
 

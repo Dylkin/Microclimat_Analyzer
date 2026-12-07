@@ -6,6 +6,7 @@ export type PageKey =
   | 'users'                 // Пользователи
   | 'staff-directory'       // Структура предприятия
   | 'vacation-schedule'     // План-график отпусков
+  | 'mqtt-log'              // MQTT лог
   | 'contractors'           // Контрагенты
   | 'projects'              // Проекты
   | 'equipment'             // Оборудование (родительский пункт меню)
@@ -53,6 +54,7 @@ const PAGE_ROLES: Record<PageKey, AccessRole[]> = {
   users: [],                    // только администратор
   'staff-directory': [],        // только администратор
   'vacation-schedule': [],      // только администратор
+  'mqtt-log': [],               // только администратор
   contractors: ALL_ROLES,
   projects: ALL_ROLES,
   equipment: ['specialist'],

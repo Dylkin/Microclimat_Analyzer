@@ -93,6 +93,11 @@ export const Layout: React.FC<LayoutProps> = ({ children, currentPage, onPageCha
           icon: Activity
         },
         {
+          name: 'MQTT лог',
+          key: 'mqtt-log',
+          icon: Activity
+        },
+        {
           name: 'Расчёт стоимости квалификации',
           key: 'cost-calculations',
           icon: Calculator

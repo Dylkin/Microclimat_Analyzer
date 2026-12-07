@@ -33,6 +33,7 @@ import financeRouter from './routes/finance.js';
 import costCalculationsRouter from './routes/costCalculations.js';
 import eclerkRouter from './routes/eclerk.js';
 import dataCollectionDevicesRouter from './routes/dataCollectionDevices.js';
+import mqttLogsRouter from './routes/mqttLogs.js';
 import { initMqttClient, closeMqttClient } from './services/mqttService.js';
 console.log('🔍 Загружен releaseRouter из ./routes/release.js');
 
@@ -89,6 +90,7 @@ app.use('/api/finance', financeRouter);
 app.use('/api/cost-calculations', costCalculationsRouter);
 app.use('/api/eclerk', eclerkRouter);
 app.use('/api/data-collection-devices', dataCollectionDevicesRouter);
+app.use('/api/mqtt-logs', mqttLogsRouter);
 app.use('/api', testHeadersRouter);
 
 // Error handling middleware
