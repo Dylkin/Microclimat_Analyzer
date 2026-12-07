@@ -16,26 +16,26 @@ const MQTT_KEY_PATH = process.env.MQTT_KEY_PATH;
 
 let client: mqtt.MqttClient | null = null;
 
-const loadTlsOptions = (): mqtt.IClientOptions['tls'] => {
+const loadTlsOptions = (): Partial<mqtt.IClientOptions> => {
   if (MQTT_PROTOCOL !== 'mqtts' && MQTT_PROTOCOL !== 'wss') {
-    return undefined;
+    return {};
   }
 
-  const tls: mqtt.IClientOptions['tls'] = {
+  const tlsOptions: Partial<mqtt.IClientOptions> = {
     rejectUnauthorized: MQTT_REJECT_UNAUTHORIZED
   };
 
   if (MQTT_CA_PATH && fs.existsSync(MQTT_CA_PATH)) {
-    tls.ca = fs.readFileSync(MQTT_CA_PATH);
+    tlsOptions.ca = fs.readFileSync(MQTT_CA_PATH);
   }
   if (MQTT_CERT_PATH && fs.existsSync(MQTT_CERT_PATH)) {
-    tls.cert = fs.readFileSync(MQTT_CERT_PATH);
+    tlsOptions.cert = fs.readFileSync(MQTT_CERT_PATH);
   }
   if (MQTT_KEY_PATH && fs.existsSync(MQTT_KEY_PATH)) {
-    tls.key = fs.readFileSync(MQTT_KEY_PATH);
+    tlsOptions.key = fs.readFileSync(MQTT_KEY_PATH);
   }
 
-  return tls;
+  return tlsOptions;
 };
 
 export const initMqttClient = () => {
@@ -62,9 +62,7 @@ export const initMqttClient = () => {
   }
 
   const tlsOptions = loadTlsOptions();
-  if (tlsOptions) {
-    options.tls = tlsOptions;
-  }
+  Object.assign(options, tlsOptions);
 
   client = mqtt.connect(url, options);
 
