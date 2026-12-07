@@ -1,5 +1,6 @@
 import express from 'express';
 import { pool } from '../config/database.js';
+import { upsertMqttUser, deleteMqttUser } from '../services/mqttDeviceAuth.js';
 
 const router = express.Router();
 
@@ -11,6 +12,8 @@ const mapRow = (row: any) => ({
   gpsLatitude: row.gps_latitude,
   gpsLongitude: row.gps_longitude,
   gpsUpdatedAt: row.gps_updated_at,
+  networkType: row.network_type,
+  signalLevel: row.signal_level,
   createdAt: row.created_at,
   updatedAt: row.updated_at
 });
@@ -19,7 +22,7 @@ const mapRow = (row: any) => ({
 router.get('/', async (req, res) => {
   try {
     const result = await pool.query(
-      `SELECT id, name, imei_modem, password, gps_latitude, gps_longitude, gps_updated_at, created_at, updated_at
+      `SELECT id, name, imei_modem, password, gps_latitude, gps_longitude, gps_updated_at, network_type, signal_level, created_at, updated_at
        FROM data_collection_devices
        ORDER BY name ASC`
     );
@@ -36,7 +39,7 @@ router.get('/:id', async (req, res) => {
   try {
     const { id } = req.params;
     const result = await pool.query(
-      `SELECT id, name, imei_modem, password, gps_latitude, gps_longitude, gps_updated_at, created_at, updated_at
+      `SELECT id, name, imei_modem, password, gps_latitude, gps_longitude, gps_updated_at, network_type, signal_level, created_at, updated_at
        FROM data_collection_devices
        WHERE id = $1`,
       [id]
@@ -78,6 +81,14 @@ router.post('/', async (req, res) => {
       [name, imeiModem, password]
     );
 
+    try {
+      await upsertMqttUser(imeiModem, password);
+    } catch (mqttError) {
+      console.error('Error creating MQTT user:', mqttError);
+      await pool.query('DELETE FROM data_collection_devices WHERE id = $1', [result.rows[0].id]);
+      return res.status(500).json({ error: 'Не удалось создать MQTT-пользователя для устройства' });
+    }
+
     res.status(201).json(mapRow(result.rows[0]));
   } catch (error: any) {
     console.error('Error creating data collection device:', error);
@@ -95,13 +106,15 @@ router.put('/:id', async (req, res) => {
     const { name, imeiModem, password } = req.body;
 
     const existingCheck = await pool.query(
-      'SELECT id FROM data_collection_devices WHERE id = $1',
+      'SELECT id, imei_modem, password FROM data_collection_devices WHERE id = $1',
       [id]
     );
 
     if (existingCheck.rows.length === 0) {
       return res.status(404).json({ error: 'Устройство сбора информации не найдено' });
     }
+
+    const oldDevice = existingCheck.rows[0];
 
     if (name === undefined && imeiModem === undefined && password === undefined) {
       return res.status(400).json({ error: 'Нет данных для обновления' });
@@ -156,7 +169,23 @@ router.put('/:id', async (req, res) => {
       values
     );
 
-    res.json(mapRow(result.rows[0]));
+    const updatedDevice = result.rows[0];
+    const imeiChanged = imeiModem !== undefined && imeiModem !== oldDevice.imei_modem;
+    const passwordChanged = password !== undefined && password !== oldDevice.password;
+
+    if (imeiChanged || passwordChanged) {
+      try {
+        if (imeiChanged) {
+          await deleteMqttUser(oldDevice.imei_modem);
+        }
+        await upsertMqttUser(updatedDevice.imei_modem, updatedDevice.password);
+      } catch (mqttError) {
+        console.error('Error updating MQTT user:', mqttError);
+        return res.status(500).json({ error: 'Не удалось обновить MQTT-пользователя для устройства' });
+      }
+    }
+
+    res.json(mapRow(updatedDevice));
   } catch (error: any) {
     console.error('Error updating data collection device:', error);
     if (error.code === '23505') {
@@ -170,7 +199,21 @@ router.put('/:id', async (req, res) => {
 router.delete('/:id', async (req, res) => {
   try {
     const { id } = req.params;
+    const check = await pool.query('SELECT imei_modem FROM data_collection_devices WHERE id = $1', [id]);
+    if (check.rows.length === 0) {
+      return res.status(404).json({ error: 'Устройство сбора информации не найдено' });
+    }
+    const imeiModem = check.rows[0].imei_modem;
+
     await pool.query('DELETE FROM data_collection_devices WHERE id = $1', [id]);
+
+    try {
+      await deleteMqttUser(imeiModem);
+    } catch (mqttError) {
+      console.error('Error deleting MQTT user:', mqttError);
+      // Не возвращаем ошибку, т.к. устройство уже удалено из БД
+    }
+
     res.status(204).send();
   } catch (error) {
     console.error('Error deleting data collection device:', error);

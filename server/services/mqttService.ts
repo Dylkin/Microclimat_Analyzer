@@ -92,6 +92,14 @@ export const initMqttClient = () => {
       const payload = JSON.parse(message.toString());
       const latitude = parseFloat(payload.latitude);
       const longitude = parseFloat(payload.longitude);
+      const networkTypeRaw = payload.networkType ?? payload.network_type;
+      const networkType = typeof networkTypeRaw === 'string' && networkTypeRaw.trim()
+        ? networkTypeRaw.trim().toUpperCase()
+        : null;
+      const signalLevelRaw = payload.signalLevel ?? payload.signal_level;
+      const signalLevel = signalLevelRaw !== undefined && signalLevelRaw !== null && Number.isFinite(Number(signalLevelRaw))
+        ? Math.trunc(Number(signalLevelRaw))
+        : null;
 
       if (isNaN(latitude) || isNaN(longitude) || latitude < -90 || latitude > 90 || longitude < -180 || longitude > 180) {
         console.warn('⚠️  Некорректные GPS координаты:', payload);
@@ -100,14 +108,16 @@ export const initMqttClient = () => {
 
       const result = await pool.query(
         `UPDATE data_collection_devices
-         SET gps_latitude = $1, gps_longitude = $2, gps_updated_at = NOW()
+         SET gps_latitude = $1, gps_longitude = $2, gps_updated_at = NOW(),
+             network_type = COALESCE($4, network_type),
+             signal_level = COALESCE($5, signal_level)
          WHERE imei_modem = $3
          RETURNING id, name`,
-        [latitude, longitude, imeiModem]
+        [latitude, longitude, imeiModem, networkType, signalLevel]
       );
 
       if (result.rows.length > 0) {
-        console.log(`🌍 Обновлены GPS координаты для ${result.rows[0].name} (${imeiModem}): ${latitude}, ${longitude}`);
+        console.log(`🌍 Обновлены GPS координаты для ${result.rows[0].name} (${imeiModem}): ${latitude}, ${longitude}${networkType ? `, ${networkType}` : ''}${signalLevel !== null ? `, ${signalLevel} dBm` : ''}`);
       } else {
         console.warn(`⚠️  Устройство с IMEI ${imeiModem} не найдено`);
       }

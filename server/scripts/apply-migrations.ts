@@ -168,6 +168,8 @@ const main = async () => {
           if (file === '20261207160000_add_vacation_days_and_periods.sql') return true;
           // Таблица логов MQTT
           if (file === '20261207210000_add_mqtt_log_table.sql') return true;
+          // Тип сети и уровень сигнала для устройств сбора информации
+          if (file === '20261207230000_add_device_network_fields.sql') return true;
 
           // Явно пропускаем проблемные/дублирующие миграции,
           // которые в standalone-режиме PostgreSQL вызывают ошибки:

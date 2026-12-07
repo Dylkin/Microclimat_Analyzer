@@ -325,6 +325,22 @@ const DataCollectionDevicesPage: React.FC = () => {
                         <span className="font-mono font-medium">{formatCoordinate(selectedDevice.gpsLongitude)}</span>
                       </div>
                     </div>
+                    {(selectedDevice.networkType || selectedDevice.signalLevel !== undefined) && (
+                      <div className="grid grid-cols-2 gap-4 text-sm">
+                        {selectedDevice.networkType && (
+                          <div>
+                            <span className="text-gray-500">Тип сети:</span>{' '}
+                            <span className="font-medium">{selectedDevice.networkType}</span>
+                          </div>
+                        )}
+                        {selectedDevice.signalLevel !== undefined && (
+                          <div>
+                            <span className="text-gray-500">Уровень сигнала:</span>{' '}
+                            <span className="font-medium">{selectedDevice.signalLevel} dBm</span>
+                          </div>
+                        )}
+                      </div>
+                    )}
                     {selectedDevice.gpsUpdatedAt && (
                       <p className="text-xs text-gray-500">
                         Обновлено: {new Date(selectedDevice.gpsUpdatedAt).toLocaleString('ru-RU')}
@@ -407,6 +423,13 @@ const DataCollectionDevicesPage: React.FC = () => {
                           <MapPin className="w-4 h-4" />
                           <span className="font-mono text-xs">{formatCoordinate(device.gpsLatitude)}, {formatCoordinate(device.gpsLongitude)}</span>
                         </div>
+                        {(device.networkType || device.signalLevel !== undefined) && (
+                          <div className="text-xs text-gray-600">
+                            {device.networkType && <span>{device.networkType}</span>}
+                            {device.networkType && device.signalLevel !== undefined && <span>, </span>}
+                            {device.signalLevel !== undefined && <span>{device.signalLevel} dBm</span>}
+                          </div>
+                        )}
                         {device.gpsUpdatedAt && (
                           <div className="text-xs text-gray-500">
                             {formatDateTime(device.gpsUpdatedAt)}

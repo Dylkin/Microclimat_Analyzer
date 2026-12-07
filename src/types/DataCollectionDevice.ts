@@ -6,6 +6,8 @@ export interface DataCollectionDevice {
   gpsLatitude?: number;
   gpsLongitude?: number;
   gpsUpdatedAt?: Date;
+  networkType?: string;
+  signalLevel?: number;
   createdAt: Date;
   updatedAt: Date;
 }
