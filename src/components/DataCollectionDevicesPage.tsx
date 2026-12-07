@@ -22,8 +22,8 @@ const DataCollectionDevicesPage: React.FC = () => {
     password: ''
   });
 
-  const loadDevices = async () => {
-    setLoading(true);
+  const loadDevices = async (silent = false) => {
+    if (!silent) setLoading(true);
     setError(null);
     try {
       const data = await dataCollectionDeviceService.getAllDevices();
@@ -31,13 +31,22 @@ const DataCollectionDevicesPage: React.FC = () => {
     } catch (err: any) {
       setError(err.message || 'Ошибка загрузки устройств сбора информации');
     } finally {
-      setLoading(false);
+      if (!silent) setLoading(false);
     }
   };
 
   useEffect(() => {
     loadDevices();
   }, []);
+
+  useEffect(() => {
+    const interval = setInterval(() => {
+      if (viewMode === 'list') {
+        void loadDevices(true);
+      }
+    }, 15000);
+    return () => clearInterval(interval);
+  }, [viewMode]);
 
   useEffect(() => {
     const term = searchTerm.toLowerCase();
