@@ -55,8 +55,8 @@ interface PeriodRow {
 const mapPeriod = (row: PeriodRow) => ({
   id: row.id,
   positionId: row.position_id,
-  startDate: row.start_date,
-  endDate: row.end_date,
+  startDate: formatDate(row.start_date),
+  endDate: formatDate(row.end_date),
   year: row.year,
   daysCount: Number(row.days_count),
   createdAt: row.created_at,
