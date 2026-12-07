@@ -148,7 +148,7 @@ const validatePeriodInput = async (
 
   const overlapResult = await pool.query(
     `SELECT id FROM staff_vacation_periods
-     WHERE position_id = $1 AND year = $2 AND ($3 IS NULL OR id::text <> $3)
+     WHERE position_id = $1 AND year = $2 AND ($3::text IS NULL OR id::text <> $3::text)
        AND start_date <= $4 AND end_date >= $5`,
     [positionId, year, excludeId || null, endDate, startDate]
   );
@@ -158,7 +158,7 @@ const validatePeriodInput = async (
 
   const totalResult = await pool.query(
     `SELECT COALESCE(SUM(days_count), 0) AS total FROM staff_vacation_periods
-     WHERE position_id = $1 AND year = $2 AND ($3 IS NULL OR id::text <> $3)`,
+     WHERE position_id = $1 AND year = $2 AND ($3::text IS NULL OR id::text <> $3::text)`,
     [positionId, year, excludeId || null]
   );
   const alreadyUsed = Number(totalResult.rows[0].total ?? 0);
