@@ -20,6 +20,7 @@ interface CreatePositionPayload {
   salary: number;
   salaryEffectiveFrom: string;
   employeeCount: number;
+  vacationDays: number;
 }
 
 interface UpdatePositionPayload {
@@ -27,6 +28,7 @@ interface UpdatePositionPayload {
   salary: number;
   salaryEffectiveFrom: string;
   employeeCount: number;
+  vacationDays: number;
 }
 
 class StaffDirectoryService {

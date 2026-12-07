@@ -10,6 +10,8 @@ export interface Position {
   archived: boolean;
   /** Количество сотрудников по должности — задаётся вручную на странице «Структура предприятия» */
   employeeCount: number;
+  /** Количество календарных дней отпуска в год */
+  vacationDays: number;
   createdAt?: string;
   updatedAt?: string;
 }

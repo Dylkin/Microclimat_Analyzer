@@ -5,6 +5,7 @@
 export type PageKey =
   | 'users'                 // Пользователи
   | 'staff-directory'       // Структура предприятия
+  | 'vacation-schedule'     // План-график отпусков
   | 'contractors'           // Контрагенты
   | 'projects'              // Проекты
   | 'equipment'             // Оборудование (родительский пункт меню)
@@ -51,6 +52,7 @@ const PAGE_ROLES: Record<PageKey, AccessRole[]> = {
   // Сервис (все страницы)  +              —           —
   users: [],                    // только администратор
   'staff-directory': [],        // только администратор
+  'vacation-schedule': [],      // только администратор
   contractors: ALL_ROLES,
   projects: ALL_ROLES,
   equipment: ['specialist'],

@@ -98,6 +98,7 @@ const mapPosition = (row: any) => ({
   archived: row.archived === true,
   /** Количество сотрудников по должности — задаётся вручную на странице «Структура предприятия» */
   employeeCount: Number(row.employee_count ?? 1),
+  vacationDays: Number(row.vacation_days ?? 28),
   createdAt: row.created_at,
   updatedAt: row.updated_at
 });
@@ -145,7 +146,7 @@ router.get('/', async (_req, res) => {
       'SELECT id, name, is_default, created_at, updated_at FROM staff_departments ORDER BY name ASC'
     );
     const positionsResult = await pool.query(
-      'SELECT id, department_id, name, salary, salary_effective_from, is_default, archived, employee_count, created_at, updated_at FROM staff_positions ORDER BY name ASC'
+      'SELECT id, department_id, name, salary, salary_effective_from, is_default, archived, employee_count, vacation_days, created_at, updated_at FROM staff_positions ORDER BY name ASC'
     );
 
     const positionsByDepartment = new Map<string, any[]>();
@@ -204,7 +205,7 @@ router.put('/departments/:id', async (req, res) => {
     if (result.rows.length === 0) return res.status(404).json({ error: 'Отдел не найден' });
 
     const positionsResult = await pool.query(
-      'SELECT id, department_id, name, salary, salary_effective_from, is_default, archived, employee_count, created_at, updated_at FROM staff_positions WHERE department_id = $1 ORDER BY name ASC',
+      'SELECT id, department_id, name, salary, salary_effective_from, is_default, archived, employee_count, vacation_days, created_at, updated_at FROM staff_positions WHERE department_id = $1 ORDER BY name ASC',
       [id]
     );
     const positions = positionsResult.rows.map(mapPosition);
@@ -236,11 +237,15 @@ router.post('/departments/:id/positions', async (req, res) => {
   const name = typeof req.body?.name === 'string' ? req.body.name.trim() : '';
   const salary = Number(req.body?.salary);
   const employeeCount = Number(req.body?.employeeCount ?? 1);
+  const vacationDays = Number.isFinite(Number(req.body?.vacationDays)) ? Number(req.body.vacationDays) : 28;
 
   if (!name) return res.status(400).json({ error: 'Название должности обязательно' });
   if (!Number.isFinite(salary) || salary < 0) return res.status(400).json({ error: 'Оклад должен быть неотрицательным числом' });
   if (!Number.isFinite(employeeCount) || employeeCount < 0 || !Number.isInteger(employeeCount)) {
     return res.status(400).json({ error: 'Количество сотрудников должно быть целым неотрицательным числом' });
+  }
+  if (!Number.isInteger(vacationDays) || vacationDays < 0) {
+    return res.status(400).json({ error: 'Отпуск должен быть целым неотрицательным числом дней' });
   }
 
   let effectiveFrom = parseSalaryEffectiveFrom(req.body?.salaryEffectiveFrom);
@@ -254,10 +259,10 @@ router.post('/departments/:id/positions', async (req, res) => {
   try {
     await client.query('BEGIN');
     const result = await client.query(
-      `INSERT INTO staff_positions (department_id, name, salary, salary_effective_from, is_default, employee_count)
-       VALUES ($1, $2, $3, $4::date, FALSE, $5)
-       RETURNING id, department_id, name, salary, salary_effective_from, is_default, archived, employee_count, created_at, updated_at`,
-      [departmentId, name, salary, effectiveFrom, employeeCount]
+      `INSERT INTO staff_positions (department_id, name, salary, salary_effective_from, is_default, employee_count, vacation_days)
+       VALUES ($1, $2, $3, $4::date, FALSE, $5, $6)
+       RETURNING id, department_id, name, salary, salary_effective_from, is_default, archived, employee_count, vacation_days, created_at, updated_at`,
+      [departmentId, name, salary, effectiveFrom, employeeCount, vacationDays]
     );
     const row = result.rows[0];
     await insertSalaryHistoryRow(client, row.id, null, Number(row.salary), actor);
@@ -283,6 +288,10 @@ router.put('/positions/:id', async (req, res) => {
   if (!Number.isFinite(employeeCount) || employeeCount < 0 || !Number.isInteger(employeeCount)) {
     return res.status(400).json({ error: 'Количество сотрудников должно быть целым неотрицательным числом' });
   }
+  const vacationDays = Number.isFinite(Number(req.body?.vacationDays)) ? Number(req.body.vacationDays) : 28;
+  if (!Number.isInteger(vacationDays) || vacationDays < 0) {
+    return res.status(400).json({ error: 'Отпуск должен быть целым неотрицательным числом дней' });
+  }
 
   const effectiveParsed = parseSalaryEffectiveFrom(req.body?.salaryEffectiveFrom);
   if (effectiveParsed == null) {
@@ -302,10 +311,10 @@ router.put('/positions/:id', async (req, res) => {
 
     const result = await client.query(
       `UPDATE staff_positions
-       SET name = $1, salary = $2, salary_effective_from = $3::date, employee_count = $4, updated_at = NOW()
-       WHERE id = $5
-       RETURNING id, department_id, name, salary, salary_effective_from, is_default, archived, employee_count, created_at, updated_at`,
-      [name, salary, effectiveParsed, employeeCount, id]
+       SET name = $1, salary = $2, salary_effective_from = $3::date, employee_count = $4, vacation_days = $5, updated_at = NOW()
+       WHERE id = $6
+       RETURNING id, department_id, name, salary, salary_effective_from, is_default, archived, employee_count, vacation_days, created_at, updated_at`,
+      [name, salary, effectiveParsed, employeeCount, vacationDays, id]
     );
 
     if (salariesDiffer(oldSalary, salary)) {
@@ -341,7 +350,7 @@ router.post('/positions/:id/archive', async (req, res) => {
       `UPDATE staff_positions
        SET archived = $1, updated_at = NOW()
        WHERE id = $2
-       RETURNING id, department_id, name, salary, salary_effective_from, is_default, archived, employee_count, created_at, updated_at`,
+       RETURNING id, department_id, name, salary, salary_effective_from, is_default, archived, employee_count, vacation_days, created_at, updated_at`,
       [archived, id]
     );
     res.json(mapPosition(result.rows[0]));

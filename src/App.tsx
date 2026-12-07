@@ -14,6 +14,7 @@ const MicroclimatAnalyzer = lazy(() => import('./components/MicroclimatAnalyzer'
 const Help = lazy(() => import('./components/Help'));
 const UserDirectory = lazy(() => import('./components/admin-panels').then(m => ({ default: m.UserDirectory })));
 const StaffDirectory = lazy(() => import('./components/admin-panels').then(m => ({ default: m.StaffDirectory })));
+const VacationSchedulePage = lazy(() => import('./components/admin-panels').then(m => ({ default: m.VacationSchedulePage })));
 const ContractorDirectory = lazy(() =>
   import('./components/admin-panels').then((m) => ({
     default: m.ContractorDirectory as React.ComponentType<ContractorDirectoryProps>
@@ -294,6 +295,8 @@ const AppContent: React.FC = () => {
         return canAccessPage(user.role, 'users') ? wrapWithSuspense(<UserDirectory />) : <div>Доступ запрещен</div>;
       case 'staff-directory':
         return canAccessPage(user.role, 'staff-directory') ? wrapWithSuspense(<StaffDirectory />) : <div>Доступ запрещен</div>;
+      case 'vacation-schedule':
+        return canAccessPage(user.role, 'vacation-schedule') ? wrapWithSuspense(<VacationSchedulePage />) : <div>Доступ запрещен</div>;
       case 'audit_logs':
         return canAccessPage(user.role, 'audit_logs') ? wrapWithSuspense(<AuditLogs onBack={() => handlePageChange('projects')} />) : <div>Доступ запрещен</div>;
       case 'cost-calculations':
