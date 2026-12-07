@@ -1,7 +1,7 @@
 import React from 'react';
 import { useAuth } from '../contexts/AuthContext';
 import { canAccessPage } from '../constants/pageAccess';
-import { LogOut, BarChart3, Menu, X, HelpCircle, Users, Building2, FolderOpen, Wrench, Activity, Settings, ChevronDown, ChevronRight, Search, Package, ShoppingCart, Briefcase, Calculator } from 'lucide-react';
+import { LogOut, BarChart3, Menu, X, HelpCircle, Users, Building2, FolderOpen, Wrench, Activity, Settings, ChevronDown, ChevronRight, Search, Package, ShoppingCart, Briefcase, Calculator, Server, Cpu } from 'lucide-react';
 
 interface LayoutProps {
   children: React.ReactNode;
@@ -38,7 +38,24 @@ export const Layout: React.FC<LayoutProps> = ({ children, currentPage, onPageCha
     {
       name: 'Оборудование',
       key: 'equipment',
-      icon: Wrench
+      icon: Wrench,
+      children: [
+        {
+          name: 'Логгеры',
+          key: 'loggers',
+          icon: Activity
+        },
+        {
+          name: 'Датчики',
+          key: 'sensors',
+          icon: Cpu
+        },
+        {
+          name: 'Устройства сбора информации',
+          key: 'data-collection-devices',
+          icon: Server
+        }
+      ]
     },
     {
       name: 'Товары',

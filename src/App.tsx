@@ -34,6 +34,8 @@ const TenderSearch = lazy(() => import('./components/TenderSearch'));
 const QualificationObjectTypes = lazy(() => import('./components/QualificationObjectTypes'));
 const ReleasePage = lazy(() => import('./components/ReleasePage').then(m => ({ default: m.ReleasePage })));
 const CostCalculationsPage = lazy(() => import('./components/CostCalculationsPage'));
+const SensorsPage = lazy(() => import('./components/SensorsPage'));
+const DataCollectionDevicesPage = lazy(() => import('./components/DataCollectionDevicesPage'));
 const PersonalProfilePage = lazy(() =>
   import('./components/PersonalProfilePage').then((m) => ({ default: m.PersonalProfilePage }))
 );
@@ -307,8 +309,12 @@ const AppContent: React.FC = () => {
           : <div>Доступ запрещен</div>;
       case 'projects':
         return canAccessPage(user.role, 'projects') ? wrapWithSuspense(<ProjectDirectory onPageChange={handlePageChange} />) : <div>Доступ запрещен</div>;
-      case 'equipment':
-        return canAccessPage(user.role, 'equipment') ? wrapWithSuspense(<EquipmentDirectory />) : <div>Доступ запрещен</div>;
+      case 'loggers':
+        return canAccessPage(user.role, 'loggers') ? wrapWithSuspense(<EquipmentDirectory />) : <div>Доступ запрещен</div>;
+      case 'sensors':
+        return canAccessPage(user.role, 'sensors') ? wrapWithSuspense(<SensorsPage />) : <div>Доступ запрещен</div>;
+      case 'data-collection-devices':
+        return canAccessPage(user.role, 'data-collection-devices') ? wrapWithSuspense(<DataCollectionDevicesPage />) : <div>Доступ запрещен</div>;
       case 'products':
         return canAccessPage(user.role, 'products') ? wrapWithSuspense(<ProductsPage />) : <div>Доступ запрещен</div>;
       case 'qualification-objects':

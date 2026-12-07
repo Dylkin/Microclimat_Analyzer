@@ -23,10 +23,15 @@ dist-ssr
 *.sln
 *.sw?
 .env
-.env*
+.env.*
 bd.env
 deploy.env
 prod.dump
+!.env.example
+
+# MQTT TLS certificates
+mqtt/certs/*
+!mqtt/certs/.gitkeep
 .playwright-mcp/
 equipment_placement_loaded_message.png
 equipment_placement_loaded_message_full.png

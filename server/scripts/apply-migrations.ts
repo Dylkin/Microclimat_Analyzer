@@ -160,6 +160,10 @@ const main = async () => {
           if (file === '20261116120000_add_sx100_t_pdf_equipment_type.sql') return true;
           // Новый тип логгера «EClerk-M-RHT» в enum equipment_type
           if (file === '20261126233000_add_eclerk_m_rht_equipment_type.sql') return true;
+          // Таблица устройств сбора информации
+          if (file === '20261207000000_add_data_collection_devices.sql') return true;
+          // Переименование login в imei_modem и добавление GPS координат
+          if (file === '20261207000001_rename_login_to_imei_and_add_gps.sql') return true;
 
           // Явно пропускаем проблемные/дублирующие миграции,
           // которые в standalone-режиме PostgreSQL вызывают ошибки:

@@ -1,0 +1,9 @@
+# ACL для Mosquitto
+# Пользователь 'device' может только публиковать GPS данные
+
+user device
+topic write devices/+/gps
+
+# Пользователь 'backend' может читать все GPS топики
+user backend
+topic read devices/+/gps

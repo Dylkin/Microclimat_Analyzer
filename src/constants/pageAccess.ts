@@ -7,7 +7,10 @@ export type PageKey =
   | 'staff-directory'       // Структура предприятия
   | 'contractors'           // Контрагенты
   | 'projects'              // Проекты
-  | 'equipment'             // Оборудование
+  | 'equipment'             // Оборудование (родительский пункт меню)
+  | 'loggers'               // Логгеры
+  | 'sensors'               // Датчики
+  | 'data-collection-devices' // Устройства сбора информации
   | 'products'              // Товары
   | 'qualification-objects' // Объекты квалификации
   | 'help'                  // Справка
@@ -51,6 +54,9 @@ const PAGE_ROLES: Record<PageKey, AccessRole[]> = {
   contractors: ALL_ROLES,
   projects: ALL_ROLES,
   equipment: ['specialist'],
+  loggers: ['specialist'],
+  sensors: ['specialist'],
+  'data-collection-devices': ['specialist'],
   products: ['manager'],
   'qualification-objects': ALL_ROLES,
   help: ALL_ROLES,

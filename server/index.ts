@@ -31,6 +31,8 @@ import staffDirectoryRouter from './routes/staffDirectory.js';
 import financeRouter from './routes/finance.js';
 import costCalculationsRouter from './routes/costCalculations.js';
 import eclerkRouter from './routes/eclerk.js';
+import dataCollectionDevicesRouter from './routes/dataCollectionDevices.js';
+import { initMqttClient, closeMqttClient } from './services/mqttService.js';
 console.log('🔍 Загружен releaseRouter из ./routes/release.js');
 
 dotenv.config();
@@ -84,6 +86,7 @@ app.use('/api/staff-directory', staffDirectoryRouter);
 app.use('/api/finance', financeRouter);
 app.use('/api/cost-calculations', costCalculationsRouter);
 app.use('/api/eclerk', eclerkRouter);
+app.use('/api/data-collection-devices', dataCollectionDevicesRouter);
 app.use('/api', testHeadersRouter);
 
 // Error handling middleware
@@ -95,6 +98,8 @@ app.use((err: Error, req: express.Request, res: express.Response, next: express.
 // Start server
 const server = app.listen(PORT, () => {
   console.log(`Server is running on port ${PORT}`);
+  // Подключаемся к MQTT брокеру для получения GPS координат устройств
+  initMqttClient();
 });
 
 // Обработка ошибок при запуске сервера
@@ -112,12 +117,14 @@ server.on('error', (error: NodeJS.ErrnoException) => {
 // Graceful shutdown
 process.on('SIGTERM', async () => {
   console.log('SIGTERM signal received: closing HTTP server');
+  closeMqttClient();
   await pool.end();
   process.exit(0);
 });
 
 process.on('SIGINT', async () => {
   console.log('SIGINT signal received: closing HTTP server');
+  closeMqttClient();
   await pool.end();
   process.exit(0);
 });
