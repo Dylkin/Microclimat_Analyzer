@@ -331,7 +331,19 @@ public class Testo174Reader implements AutoCloseable {
             throw new Testo174Exception("all_data: CRC заголовка");
 
         List<Reading> out = new ArrayList<>(8000);
-        LocalDateTime ts = cfg.startTime;
+        // Указатель записи (хвост дампа) — суммарный счётчик записанных записей:
+        // addr 0x0200 + 4 байта на запись. Если записано больше 8000 (буфер
+        // перезаписан циклически), в дампе — последние 8000 записей в хронологическом
+        // порядке, и время первой записи смещается на (totalWritten - 8000) × цикл.
+        int firstRecordOffset = 0;
+        int ptr = ((resp[total - 3] & 0xFF) << 8) | (resp[total - 2] & 0xFF);
+        if (ptr >= 0x0200) {
+            int totalWritten = (ptr - 0x0200) / 4;
+            if (totalWritten >= 8000) {
+                firstRecordOffset = totalWritten - 8000;
+            }
+        }
+        LocalDateTime ts = cfg.startTime.plusMinutes((long) firstRecordOffset * cfg.intervalMin);
         for (int i = 0; i < 1000; i++) {
             int base = 6 + i * 38;
             byte[] blk = new byte[38];

@@ -284,6 +284,8 @@ class Testo174Connection {
 
   async getConfig(): Promise<TestoConfig> {
     const c = await this.readMem(0x31, 0x0042, 27);
+    console.log('TestoSerial: блок программы измерений (27 байт с 0x0042):',
+      Array.from(c).map(b => b.toString(16).padStart(2, '0')).join(' '));
     return {
       startCondition: c[0] & 0xff,
       intervalMin: ((c[2] & 0xff) << 8) | (c[3] & 0xff),
@@ -323,12 +325,26 @@ class Testo174Connection {
       }
     }
 
-    // Число действительных записей: по числу значений программы и указателю записи
+    // Число действительных записей и смещение времени первой записи дампа.
+    // Указатель записи (хвост дампа) — суммарный счётчик записанных записей:
+    // addr 0x0200 + 4 байта на запись. Если записано больше 8000 (буфер перезаписан
+    // циклически), в дампе — последние 8000 записей в хронологическом порядке,
+    // и время первой записи смещается на (totalWritten - 8000) × цикл записи.
     const pairsTotal = 8000;
     let count = Math.min(pairsTotal, Math.max(1, Math.ceil(cfg.nrOfReadings / 2)));
+    let firstRecordOffset = 0;
     const ptr = ((resp[total - 3] & 0xff) << 8) | (resp[total - 2] & 0xff);
-    if (ptr >= 0x0200 && ptr < 0x0200 + pairsTotal * 4) {
-      count = Math.min(count, Math.floor((ptr - 0x0200) / 4));
+    if (ptr >= 0x0200) {
+      const totalWritten = Math.floor((ptr - 0x0200) / 4);
+      if (totalWritten < pairsTotal) {
+        count = Math.min(count, totalWritten);
+      } else {
+        firstRecordOffset = totalWritten - pairsTotal;
+      }
+      console.log(
+        'TestoSerial: указатель записи 0x' + ptr.toString(16).toUpperCase() +
+        `, всего записей: ${totalWritten}, в выгрузке: ${count}, смещение первой записи: ${firstRecordOffset} мин`
+      );
     }
 
     const start = new Date(cfg.startYear, cfg.startMonth - 1, cfg.startDay, cfg.startHour, cfg.startMinute);
@@ -340,7 +356,7 @@ class Testo174Connection {
       `${d.getFullYear()}-${p2(d.getMonth() + 1)}-${p2(d.getDate())}T${p2(d.getHours())}:${p2(d.getMinutes())}:${p2(d.getSeconds())}`;
 
     const out: EClerkMeasurement[] = [];
-    let ts = start.getTime();
+    let ts = start.getTime() + firstRecordOffset * cfg.intervalMin * 60000;
     for (let i = 0; i < count; i++) {
       const base = 6 + Math.floor(i / 8) * 38 + 5 + (i % 8) * 4;
       const t = be16s(resp, base) * 0.1;
