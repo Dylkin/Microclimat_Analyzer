@@ -17,6 +17,7 @@
     "migrate-default-user-uuid": "tsx server/scripts/migrate-default-user-uuid.ts",
     "init-db": "npm run setup-db && npm run create-default-user",
     "add-loggers": "tsx server/scripts/add-testo-loggers.ts",
+    "remove-test-loggers-duplicates": "tsx server/scripts/remove-duplicate-test-loggers.ts",
     "add-columns": "tsx server/scripts/add-missing-columns.ts",
     "create-project-objects-table": "tsx server/scripts/create-project-qualification-objects-table.ts",
     "fix-project-status": "tsx server/scripts/fix-project-status-enum.ts",

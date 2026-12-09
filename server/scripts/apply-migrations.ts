@@ -209,9 +209,16 @@ const main = async () => {
 
     console.log('✅ Все миграции применены успешно!');
 
-    // Автоматическое добавление тестовых логгеров после миграций
-    console.log('\n📦 Добавление тестовых логгеров...');
-    await addTestoLoggers();
+    // Автоматическое добавление тестовых логгеров после миграций.
+    // Тестовые данные предназначены для разработки: на проде они задваивали реальные
+    // логгеры (у реальных тот же DL-XXX в имени, но другой серийный номер).
+    // Включается только явно: SEED_TEST_LOGGERS=true.
+    if (process.env.SEED_TEST_LOGGERS === 'true') {
+      console.log('\n📦 Добавление тестовых логгеров...');
+      await addTestoLoggers();
+    } else {
+      console.log('\n⏭️  Добавление тестовых логгеров пропущено (SEED_TEST_LOGGERS != true)');
+    }
   } catch (error) {
     console.error('❌ Ошибка применения миграций:', error);
     process.exit(1);
@@ -251,6 +258,13 @@ const addTestoLoggers = async () => {
       return;
     }
 
+    // Наименования, которые уже есть в справочнике (в т.ч. у реальных приборов
+    // с настоящими серийными номерами) — их не дублируем.
+    const existingNamesResult = await pool.query(
+      `SELECT name FROM measurement_equipment WHERE name ~ '^DL-[0-9]+$'`
+    );
+    const existingNames = new Set(existingNamesResult.rows.map((r: any) => r.name));
+
     console.log('Добавление логгеров Testo 174T и Testo 174H...');
 
     // Добавляем 100 логгеров Testo 174T (DL-001 до DL-100)
@@ -260,19 +274,23 @@ const addTestoLoggers = async () => {
 
     for (let n = 1; n <= 100; n++) {
       const name = `DL-${String(n).padStart(3, '0')}`;
+      if (existingNames.has(name)) continue;
       const serialNumber = name;
 
       testo174TValues.push(`($${paramIndex++}, $${paramIndex++}, $${paramIndex++})`);
       testo174TParams.push('Testo 174T', name, serialNumber);
     }
 
-    await pool.query(`
-      INSERT INTO measurement_equipment (type, name, serial_number)
-      VALUES ${testo174TValues.join(', ')}
-      ON CONFLICT (serial_number) DO NOTHING
-    `, testo174TParams);
-
-    console.log('✓ Добавлено 100 логгеров Testo 174T');
+    if (testo174TParams.length > 0) {
+      await pool.query(`
+        INSERT INTO measurement_equipment (type, name, serial_number)
+        VALUES ${testo174TValues.join(', ')}
+        ON CONFLICT (serial_number) DO NOTHING
+      `, testo174TParams);
+      console.log(`✓ Добавлено ${testo174TParams.length / 3} логгеров Testo 174T`);
+    } else {
+      console.log('⏭️  Все наименования DL-001..DL-100 уже существуют, Testo 174T не добавляем');
+    }
 
     // Добавляем 100 логгеров Testo 174H (DL-201 до DL-300)
     const testo174HValues: string[] = [];
@@ -281,19 +299,23 @@ const addTestoLoggers = async () => {
 
     for (let n = 1; n <= 100; n++) {
       const name = `DL-${String(n + 200).padStart(3, '0')}`;
+      if (existingNames.has(name)) continue;
       const serialNumber = name;
 
       testo174HValues.push(`($${paramIndex++}, $${paramIndex++}, $${paramIndex++})`);
       testo174HParams.push('Testo 174H', name, serialNumber);
     }
 
-    await pool.query(`
-      INSERT INTO measurement_equipment (type, name, serial_number)
-      VALUES ${testo174HValues.join(', ')}
-      ON CONFLICT (serial_number) DO NOTHING
-    `, testo174HParams);
-
-    console.log('✓ Добавлено 100 логгеров Testo 174H');
+    if (testo174HParams.length > 0) {
+      await pool.query(`
+        INSERT INTO measurement_equipment (type, name, serial_number)
+        VALUES ${testo174HValues.join(', ')}
+        ON CONFLICT (serial_number) DO NOTHING
+      `, testo174HParams);
+      console.log(`✓ Добавлено ${testo174HParams.length / 3} логгеров Testo 174H`);
+    } else {
+      console.log('⏭️  Все наименования DL-201..DL-300 уже существуют, Testo 174H не добавляем');
+    }
 
     // Проверяем количество добавленных записей
     const countResult = await pool.query(`
