@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useCallback, useRef } from 'react';
-import { Calendar, Clock, CheckCircle, AlertTriangle, Save, CalendarDays, Upload, FileText, X, User, XCircle, BarChart3, Download } from 'lucide-react';
+import { Calendar, Clock, CheckCircle, AlertTriangle, Save, CalendarDays, Upload, FileText, X, User, XCircle, BarChart3, Download, ChevronDown, ChevronRight } from 'lucide-react';
 import { qualificationWorkScheduleService } from '../utils/qualificationWorkScheduleService';
 import { qualificationObjectService } from '../utils/qualificationObjectService';
 import { auditService } from '../utils/auditService';
@@ -139,8 +139,17 @@ export const QualificationWorkSchedule: React.FC<QualificationWorkScheduleProps>
   const [placementEditorPreparing, setPlacementEditorPreparing] = useState(false);
   const [equipmentTypeById, setEquipmentTypeById] = useState<{ [id: string]: EquipmentType }>({});
   const [eclerkReading, setEclerkReading] = useState<{ [key: string]: boolean }>({});
+  // Аккордеон «План график проведения квалификационных работ» — по умолчанию свёрнут
+  const [isScheduleExpanded, setIsScheduleExpanded] = useState(false);
   const prevMeasurementZonesRef = useRef<MeasurementZone[]>([]);
   const scrollToStageHandledRef = useRef(false);
+
+  // Если нужно прокрутить к конкретному этапу — аккордеон должен быть раскрыт
+  useEffect(() => {
+    if (scrollToStageNameOnMount) {
+      setIsScheduleExpanded(true);
+    }
+  }, [scrollToStageNameOnMount]);
 
   // Проверяем, есть ли загруженный план объекта в формате .drawio
   const hasDrawioPlan = (() => {
@@ -2252,16 +2261,27 @@ export const QualificationWorkSchedule: React.FC<QualificationWorkScheduleProps>
 
   return (
     <div className="bg-white border border-gray-200 rounded-lg p-6">
-      <div className="flex items-center space-x-3 mb-6">
+      <button
+        type="button"
+        onClick={() => setIsScheduleExpanded((v) => !v)}
+        className="flex items-center space-x-3 w-full text-left"
+        aria-expanded={isScheduleExpanded}
+        title={isScheduleExpanded ? 'Свернуть план-график' : 'Развернуть план-график'}
+      >
+        {isScheduleExpanded ? (
+          <ChevronDown className="w-5 h-5 text-gray-500 flex-shrink-0" />
+        ) : (
+          <ChevronRight className="w-5 h-5 text-gray-500 flex-shrink-0" />
+        )}
         <CalendarDays className="w-6 h-6 text-indigo-600" />
         <div>
           <h3 className="text-lg font-semibold text-gray-900">План график проведения квалификационных работ</h3>
           <p className="text-sm text-gray-500">{qualificationObjectName}</p>
         </div>
-      </div>
+      </button>
 
       {error && (
-        <div className="mb-4 p-4 bg-red-50 border border-red-200 rounded-md">
+        <div className="mt-4 mb-4 p-4 bg-red-50 border border-red-200 rounded-md">
           <div className="flex">
             <AlertTriangle className="w-5 h-5 text-red-400" />
             <div className="ml-3">
@@ -2273,7 +2293,7 @@ export const QualificationWorkSchedule: React.FC<QualificationWorkScheduleProps>
       )}
 
       {success && (
-        <div className="mb-4 p-4 bg-green-50 border border-green-200 rounded-md">
+        <div className="mt-4 mb-4 p-4 bg-green-50 border border-green-200 rounded-md">
           <div className="flex">
             <CheckCircle className="w-5 h-5 text-green-400" />
             <div className="ml-3">
@@ -2284,6 +2304,8 @@ export const QualificationWorkSchedule: React.FC<QualificationWorkScheduleProps>
         </div>
       )}
 
+      {isScheduleExpanded && (
+      <div className="mt-6">
       {/* Индикатор загрузки */}
       {loading && (
         <div className="text-center py-8">
@@ -3108,6 +3130,8 @@ export const QualificationWorkSchedule: React.FC<QualificationWorkScheduleProps>
             )}
           </button>
         </div>
+      )}
+      </div>
       )}
     </div>
   );
