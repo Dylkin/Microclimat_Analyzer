@@ -76,12 +76,27 @@ class Testo174Connection {
   constructor(private port: SerialPortLike) {}
 
   async open(): Promise<void> {
-    await this.port.open({ baudRate: 57600, dataBits: 8, stopBits: 2, parity: 'none', bufferSize: 65536 });
-    if (!this.port.readable || !this.port.writable) {
-      throw new Error('Порт занят другой программой');
+    // Порт мог остаться открытым после предыдущего чтения — тогда переиспользуем его,
+    // а не вызываем open() повторно (иначе InvalidStateError: The port is already open).
+    if (this.port.readable && this.port.writable) {
+      try {
+        this.reader = this.port.readable.getReader();
+        this.writer = this.port.writable.getWriter();
+      } catch {
+        // Потоки заняты прежним соединением — переоткрываем порт
+        try { await this.port.close(); } catch { /* уже закрыт */ }
+        await this.port.open({ baudRate: 57600, dataBits: 8, stopBits: 2, parity: 'none', bufferSize: 65536 });
+        this.reader = this.port.readable!.getReader();
+        this.writer = this.port.writable!.getWriter();
+      }
+    } else {
+      await this.port.open({ baudRate: 57600, dataBits: 8, stopBits: 2, parity: 'none', bufferSize: 65536 });
+      if (!this.port.readable || !this.port.writable) {
+        throw new Error('Порт занят другой программой');
+      }
+      this.reader = this.port.readable.getReader();
+      this.writer = this.port.writable.getWriter();
     }
-    this.reader = this.port.readable.getReader();
-    this.writer = this.port.writable.getWriter();
     // Первая команда после подключения часто уходит в таймаут (пробуждение) — повторяем
     for (let i = 0; i < 5; i++) {
       try {
