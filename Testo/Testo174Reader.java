@@ -7,6 +7,9 @@ import com.sun.jna.win32.StdCallLibrary;
 
 import java.time.LocalDate;
 import java.time.LocalDateTime;
+import java.time.ZoneId;
+import java.time.ZoneOffset;
+import java.time.ZonedDateTime;
 import java.util.ArrayList;
 import java.util.List;
 
@@ -276,7 +279,8 @@ public class Testo174Reader implements AutoCloseable {
         public int startCondition;      // 1=кнопка, 2=от ПК, 4=по времени, 8=по триггеру
         public int intervalMin;         // цикл записи, минуты (1..1440)
         public int nrOfReadings;        // число значений (1..16000)
-        public LocalDateTime startTime; // время старта программы
+        public int delayStartTime;      // задержка фактического старта, минуты
+        public LocalDateTime startTime; // запрограммированное время старта, UTC
         public double tempHi, tempLo;   // верхний/нижний пределы температуры, °C
         public double humHi, humLo;     // пределы влажности, %RH
     }
@@ -287,6 +291,7 @@ public class Testo174Reader implements AutoCloseable {
         cfg.startCondition = c[0] & 0xFF;
         cfg.intervalMin = ((c[2] & 0xFF) << 8) | (c[3] & 0xFF);
         cfg.nrOfReadings = ((c[4] & 0xFF) << 8) | (c[5] & 0xFF);
+        cfg.delayStartTime = ((c[6] & 0xFF) << 16) | ((c[7] & 0xFF) << 8) | (c[8] & 0xFF);
         cfg.startTime = LocalDateTime.of(((c[9] & 0xFF) << 8) | (c[10] & 0xFF),
                 c[11] & 0xFF, c[12] & 0xFF, c[13] & 0xFF, c[14] & 0xFF);
         cfg.tempHi = be16s(c, 19) * 0.1;
@@ -312,9 +317,10 @@ public class Testo174Reader implements AutoCloseable {
 
     /**
      * Считывает всю память измерений: 8000 пар (T, RH).
-     * Отметка времени i-й записи = config.startTime + i * config.intervalMin минут.
-     * Возвращает список из 8000 записей; при незаполненной памяти хвост
-     * отсекайте по cfg.nrOfReadings / указателю записи (хвостовое слово дампа).
+     * Первая дата вычисляется из программы логгера: startTime (UTC) + delayStartTime,
+     * затем переводится в локальное время. Дата записи i = первая дата + i * intervalMin.
+     * Возвращает до 8000 записей. Чтение прекращается перед маркером конца архива
+     * 0x8000/0x8010 в слове температуры; остаток незаполненной памяти не возвращается.
      */
     public List<Reading> readAllData(Config cfg) {
         check(Ftd2xx.INSTANCE.FT_Purge(handle, FT_PURGE_RXTX), "FT_Purge");
@@ -331,19 +337,9 @@ public class Testo174Reader implements AutoCloseable {
             throw new Testo174Exception("all_data: CRC заголовка");
 
         List<Reading> out = new ArrayList<>(8000);
-        // Указатель записи (хвост дампа) — суммарный счётчик записанных записей:
-        // addr 0x0200 + 4 байта на запись. Если записано больше 8000 (буфер
-        // перезаписан циклически), в дампе — последние 8000 записей в хронологическом
-        // порядке, и время первой записи смещается на (totalWritten - 8000) × цикл.
-        int firstRecordOffset = 0;
-        int ptr = ((resp[total - 3] & 0xFF) << 8) | (resp[total - 2] & 0xFF);
-        if (ptr >= 0x0200) {
-            int totalWritten = (ptr - 0x0200) / 4;
-            if (totalWritten >= 8000) {
-                firstRecordOffset = totalWritten - 8000;
-            }
-        }
-        LocalDateTime ts = cfg.startTime.plusMinutes((long) firstRecordOffset * cfg.intervalMin);
+        ZonedDateTime ts = cfg.startTime.plusMinutes(cfg.delayStartTime)
+                .atZone(ZoneOffset.UTC)
+                .withZoneSameInstant(ZoneId.systemDefault());
         for (int i = 0; i < 1000; i++) {
             int base = 6 + i * 38;
             byte[] blk = new byte[38];
@@ -351,9 +347,13 @@ public class Testo174Reader implements AutoCloseable {
             if (crc(blk, 37) != (blk[37] & 0xFF))
                 throw new Testo174Exception("all_data: CRC блока " + i);
             for (int j = 0; j < 32; j += 4) {
-                double t = be16s(blk, 5 + j) * 0.1;
+                int rawTemperature = ((blk[5 + j] & 0xFF) << 8) | (blk[5 + j + 1] & 0xFF);
+                if (rawTemperature == 0x8000 || rawTemperature == 0x8010) {
+                    return out;
+                }
+                double t = ((short) rawTemperature) * 0.1;
                 double h = be16s(blk, 5 + j + 2) * 0.1;
-                out.add(new Reading(ts, t, h));
+                out.add(new Reading(ts.toLocalDateTime(), t, h));
                 ts = ts.plusMinutes(cfg.intervalMin);
             }
         }
@@ -391,7 +391,8 @@ public class Testo174Reader implements AutoCloseable {
             System.out.println("Батарея        : " + dev.getBattery() + " %");
             System.out.printf("Сейчас         : %.1f °C, %.1f %%RH%n", dev.getTemperature(), dev.getHumidity());
             Config cfg = dev.getConfig();
-            System.out.println("Старт программы: " + cfg.startTime + ", цикл " + cfg.intervalMin + " мин");
+            System.out.printf("Старт программы: %s UTC, задержка %d мин, цикл %d мин%n",
+                    cfg.startTime, cfg.delayStartTime, cfg.intervalMin);
             List<Reading> data = dev.readAllData(cfg);
             System.out.println("Записей        : " + data.size());
             System.out.println("Первая         : " + data.get(0));

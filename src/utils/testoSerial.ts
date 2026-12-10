@@ -65,6 +65,84 @@ const crc8 = (data: Uint8Array, len: number): number => {
 
 const be16s = (b: Uint8Array, off: number): number => ((b[off] << 8) | b[off + 1]) << 16 >> 16;
 
+export function parseTestoConfig(c: Uint8Array): TestoConfig {
+  return {
+    startCondition: c[0] & 0xff,
+    intervalMin: ((c[2] & 0xff) << 8) | (c[3] & 0xff),
+    nrOfReadings: ((c[4] & 0xff) << 8) | (c[5] & 0xff),
+    delayStartTime: ((c[6] & 0xff) << 16) | ((c[7] & 0xff) << 8) | (c[8] & 0xff),
+    startYear: (c[9] & 0xff) << 8 | (c[10] & 0xff),
+    startMonth: c[11] & 0xff,
+    startDay: c[12] & 0xff,
+    startHour: c[13] & 0xff,
+    startMinute: c[14] & 0xff
+  };
+}
+
+function getTestoFirstRecordTimestamp(cfg: TestoConfig): number {
+  const start = Date.UTC(cfg.startYear, cfg.startMonth - 1, cfg.startDay, cfg.startHour, cfg.startMinute) +
+    cfg.delayStartTime * 60000;
+  if (!Number.isFinite(start)) {
+    throw new Error('Некорректное время старта программы измерений');
+  }
+  return start;
+}
+
+const p2 = (n: number) => String(n).padStart(2, '0');
+const formatLocal = (d: Date) =>
+  `${d.getFullYear()}-${p2(d.getMonth() + 1)}-${p2(d.getDate())}T${p2(d.getHours())}:${p2(d.getMinutes())}:${p2(d.getSeconds())}`;
+
+export function decodeTestoArchive(resp: Uint8Array, cfg: TestoConfig, hasHumidity: boolean): EClerkMeasurement[] {
+  const total = resp.length;
+  if (crc8(resp, 5) !== (resp[5] & 0xff)) {
+    throw new Error('Выгрузка памяти: ошибка CRC заголовка');
+  }
+  // Проверка CRC блоков данных (как в эталонной реализации)
+  for (let i = 0; i < 1000; i++) {
+    const blockStart = 6 + i * 38;
+    if (crc8(resp.subarray(blockStart, blockStart + 38), 37) !== (resp[blockStart + 37] & 0xff)) {
+      throw new Error(`Выгрузка памяти: ошибка CRC блока ${i}`);
+    }
+  }
+
+  // Число действительных записей: по маркеру конца архива, программе и указателю записи
+  const pairsTotal = 8000;
+  const configuredCount = Math.min(pairsTotal, Math.max(1, Math.ceil(cfg.nrOfReadings / 2)));
+  let count = configuredCount;
+  let endMarkerIndex = -1;
+  for (let i = 0; i < configuredCount; i++) {
+    const base = 6 + Math.floor(i / 8) * 38 + 5 + (i % 8) * 4;
+    const rawTemperature = ((resp[base] & 0xff) << 8) | (resp[base + 1] & 0xff);
+    if (rawTemperature === 0x8000 || rawTemperature === 0x8010) {
+      endMarkerIndex = i;
+      count = i;
+      break;
+    }
+  }
+
+  const ptr = ((resp[total - 3] & 0xff) << 8) | (resp[total - 2] & 0xff);
+  if (endMarkerIndex < 0 && ptr >= 0x0200 && ptr < 0x0200 + pairsTotal * 4) {
+    count = Math.min(count, Math.floor((ptr - 0x0200) / 4));
+  }
+  console.log('TestoSerial: указатель записи 0x' + ptr.toString(16).toUpperCase() +
+    `, записей по указателю: ${Math.floor((ptr - 0x0200) / 4)}, маркер конца: ${endMarkerIndex}, в выгрузке: ${count}`);
+
+  let ts = getTestoFirstRecordTimestamp(cfg);
+  const out: EClerkMeasurement[] = [];
+  for (let i = 0; i < count; i++) {
+    const base = 6 + Math.floor(i / 8) * 38 + 5 + (i % 8) * 4;
+    const t = be16s(resp, base) * 0.1;
+    const h = be16s(resp, base + 2) * 0.1;
+    out.push({
+      time: formatLocal(new Date(ts)),
+      temperature: Math.round(t * 100) / 100,
+      humidity: hasHumidity ? Math.round(Math.min(99.9, Math.max(0, h)) * 100) / 100 : undefined
+    });
+    ts += cfg.intervalMin * 60000;
+  }
+  return out;
+}
+
 /** Соединение с прибором testo 174 по последовательному порту. */
 class Testo174Connection {
   private reader: ReadableStreamDefaultReader<Uint8Array> | null = null;
@@ -301,16 +379,7 @@ class Testo174Connection {
     const c = await this.readMem(0x31, 0x0042, 27);
     console.log('TestoSerial: блок программы измерений (27 байт с 0x0042):',
       Array.from(c).map(b => b.toString(16).padStart(2, '0')).join(' '));
-    return {
-      startCondition: c[0] & 0xff,
-      intervalMin: ((c[2] & 0xff) << 8) | (c[3] & 0xff),
-      nrOfReadings: ((c[4] & 0xff) << 8) | (c[5] & 0xff),
-      startYear: (c[9] & 0xff) << 8 | (c[10] & 0xff),
-      startMonth: c[11] & 0xff,
-      startDay: c[12] & 0xff,
-      startHour: c[13] & 0xff,
-      startMinute: c[14] & 0xff
-    };
+    return parseTestoConfig(c);
   }
 
   /** Сырой дамп памяти (команда 0x09): 38014 байт, без разбора. */
@@ -331,52 +400,7 @@ class Testo174Connection {
    * Данные: 8000 записей по 4 байта — int16 BE температура ×0,1 °C, int16 BE влажность ×0,1 %RH.
    */
   async readAllData(cfg: TestoConfig, hasHumidity: boolean): Promise<EClerkMeasurement[]> {
-    const resp = await this.readRawDump();
-
-    const total = resp.length;
-    if (crc8(resp, 5) !== (resp[5] & 0xff)) {
-      throw new Error('Выгрузка памяти: ошибка CRC заголовка');
-    }
-    // Проверка CRC блоков данных (как в эталонной реализации)
-    for (let i = 0; i < 1000; i++) {
-      const blockStart = 6 + i * 38;
-      if (crc8(resp.subarray(blockStart, blockStart + 38), 37) !== (resp[blockStart + 37] & 0xff)) {
-        throw new Error(`Выгрузка памяти: ошибка CRC блока ${i}`);
-      }
-    }
-
-    // Число действительных записей: по числу значений программы и указателю записи
-    const pairsTotal = 8000;
-    let count = Math.min(pairsTotal, Math.max(1, Math.ceil(cfg.nrOfReadings / 2)));
-    const ptr = ((resp[total - 3] & 0xff) << 8) | (resp[total - 2] & 0xff);
-    if (ptr >= 0x0200 && ptr < 0x0200 + pairsTotal * 4) {
-      count = Math.min(count, Math.floor((ptr - 0x0200) / 4));
-    }
-    console.log('TestoSerial: указатель записи 0x' + ptr.toString(16).toUpperCase() +
-      `, записей по указателю: ${Math.floor((ptr - 0x0200) / 4)}, в выгрузке: ${count}`);
-
-    const start = new Date(cfg.startYear, cfg.startMonth - 1, cfg.startDay, cfg.startHour, cfg.startMinute);
-    if (isNaN(start.getTime())) {
-      throw new Error('Некорректное время старта программы измерений');
-    }
-    const p2 = (n: number) => String(n).padStart(2, '0');
-    const formatLocal = (d: Date) =>
-      `${d.getFullYear()}-${p2(d.getMonth() + 1)}-${p2(d.getDate())}T${p2(d.getHours())}:${p2(d.getMinutes())}:${p2(d.getSeconds())}`;
-
-    const out: EClerkMeasurement[] = [];
-    let ts = start.getTime();
-    for (let i = 0; i < count; i++) {
-      const base = 6 + Math.floor(i / 8) * 38 + 5 + (i % 8) * 4;
-      const t = be16s(resp, base) * 0.1;
-      const h = be16s(resp, base + 2) * 0.1;
-      out.push({
-        time: formatLocal(new Date(ts)),
-        temperature: Math.round(t * 100) / 100,
-        humidity: hasHumidity ? Math.round(Math.min(99.9, Math.max(0, h)) * 100) / 100 : undefined
-      });
-      ts += cfg.intervalMin * 60000;
-    }
-    return out;
+    return decodeTestoArchive(await this.readRawDump(), cfg, hasHumidity);
   }
 }
 
@@ -384,6 +408,7 @@ interface TestoConfig {
   startCondition: number;
   intervalMin: number;
   nrOfReadings: number;
+  delayStartTime: number;
   startYear: number;
   startMonth: number;
   startDay: number;
@@ -482,8 +507,8 @@ export async function dumpTestoDiagnostics(): Promise<string> {
     const dump = await conn.readRawDump();
     const ptr = ((dump[dump.length - 3] & 0xff) << 8) | (dump[dump.length - 2] & 0xff);
 
-    const p2 = (n: number) => String(n).padStart(2, '0');
     const programStart = `${cfg.startYear}-${p2(cfg.startMonth)}-${p2(cfg.startDay)} ${p2(cfg.startHour)}:${p2(cfg.startMinute)}`;
+    const firstRecordStart = new Date(getTestoFirstRecordTimestamp(cfg)).toISOString();
 
     const lines: string[] = [
       `Модель: ${device.model}`,
@@ -491,7 +516,8 @@ export async function dumpTestoDiagnostics(): Promise<string> {
       `Название: ${device.name}`,
       `Прошивка: ${device.firmware}`,
       `Режим: ${TESTO_MODES[device.status] ?? device.status}`,
-      `Программа: старт ${programStart}, цикл ${cfg.intervalMin} мин, значений ${cfg.nrOfReadings}, условие старта ${cfg.startCondition}`,
+      `Программа: старт ${programStart} UTC, задержка ${cfg.delayStartTime} мин, цикл ${cfg.intervalMin} мин, значений ${cfg.nrOfReadings}, условие старта ${cfg.startCondition}`,
+      `Расчётное время первой записи: ${firstRecordStart}`,
       `Указатель записи: 0x${ptr.toString(16).toUpperCase()} (записей по указателю: ${Math.floor((ptr - 0x0200) / 4)})`,
       '',
       'Блок прибора (0x30 / 0x0002 / 11 байт):',
