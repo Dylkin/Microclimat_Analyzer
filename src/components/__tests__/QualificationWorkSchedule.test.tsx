@@ -5,290 +5,136 @@ import { QualificationWorkSchedule } from '../QualificationWorkSchedule';
 import { qualificationWorkScheduleService } from '../../utils/qualificationWorkScheduleService';
 import { loggerDataService } from '../../utils/loggerDataService';
 
-// Mock API client (uses import.meta, not available in Jest)
 jest.mock('../../utils/apiClient', () => ({
-  apiClient: {
-    get: jest.fn(),
-    post: jest.fn(),
-    put: jest.fn(),
-    delete: jest.fn()
-  }
+  apiClient: { get: jest.fn(), post: jest.fn(), put: jest.fn(), delete: jest.fn() }
 }));
-// Mock для сервисов
 jest.mock('../../utils/qualificationWorkScheduleService');
 jest.mock('../../utils/loggerDataService');
 jest.mock('../../utils/qualificationObjectService');
+jest.mock('../../utils/equipmentService', () => ({
+  equipmentService: { getAllEquipment: jest.fn().mockResolvedValue([]) }
+}));
+jest.mock('../../utils/auditService', () => ({
+  auditService: {
+    getClientInfo: jest.fn().mockReturnValue({}),
+    createAuditLog: jest.fn().mockResolvedValue(undefined)
+  }
+}));
+jest.mock('../EquipmentPlacement', () => ({ EquipmentPlacement: () => <div>Equipment Placement</div> }));
+jest.mock('../DocumentationCheck', () => ({ DocumentationCheckComponent: () => <div>Documentation Check</div> }));
 
-const mockQualificationWorkScheduleService = qualificationWorkScheduleService as jest.Mocked<typeof qualificationWorkScheduleService>;
-const mockLoggerDataService = loggerDataService as jest.Mocked<typeof loggerDataService>;
+const mockService = qualificationWorkScheduleService as jest.Mocked<typeof qualificationWorkScheduleService>;
+const mockLoggerData = loggerDataService as jest.Mocked<typeof loggerDataService>;
+const stageNames = [
+  'Расстановка логгеров',
+  'Испытание на соответствие критериям в пустом объеме',
+  'Испытание на соответствие критериям в загруженном объеме',
+  'Испытание на восстановление температуры после открытия двери',
+  'Испытание на сбой электропитания (отключение)',
+  'Испытание на сбой электропитания (включение)',
+  'Снятие логгеров'
+];
+
+function makeStages() {
+  return stageNames.map((stageName, index) => ({
+    id: `stage-${index + 1}`,
+    qualificationObjectId: 'object-1',
+    projectId: 'project-1',
+    stageName,
+    stageDescription: `Description ${index + 1}`,
+    startDate: '2024-01-01',
+    endDate: '2024-01-01',
+    isCompleted: false,
+    createdAt: new Date('2024-01-01'),
+    updatedAt: new Date('2024-01-01')
+  }));
+}
+
+const defaultProps = {
+  qualificationObjectId: 'object-1',
+  qualificationObjectName: 'Test Object',
+  projectId: 'project-1',
+  project: { id: 'project-1', name: 'Test Project' },
+  onPageChange: jest.fn()
+};
 
 describe('QualificationWorkSchedule', () => {
-  const defaultProps = {
-    qualificationObjectId: 'test-object-id',
-    qualificationObjectName: 'Test Object',
-    projectId: 'test-project-id',
-    project: {
-      id: 'test-project-id',
-      name: 'Test Project',
-      contractorId: 'test-contractor-id',
-      contractorName: 'Test Contractor'
-    },
-    onPageChange: jest.fn()
-  };
-
   beforeEach(() => {
     jest.clearAllMocks();
-    
-    // Mock для qualificationWorkScheduleService
-    mockQualificationWorkScheduleService.isAvailable.mockReturnValue(true);
-    mockQualificationWorkScheduleService.getWorkSchedule.mockResolvedValue([]);
-    mockQualificationWorkScheduleService.createAllStages.mockResolvedValue([]);
-    mockQualificationWorkScheduleService.updateWorkStage.mockResolvedValue({
-      id: 'test-stage-id',
-      qualificationObjectId: 'test-object-id',
-      projectId: 'test-project-id',
-      stageName: 'Test Stage',
-      stageDescription: 'Test Description',
-      isCompleted: true,
-      completedAt: '2023-01-01T00:00:00Z',
-      completedBy: 'Test User',
-      createdAt: new Date('2023-01-01T00:00:00Z'),
-      updatedAt: new Date('2023-01-01T00:00:00Z')
-    });
-
-    // Mock для loggerDataService
-    mockLoggerDataService.isAvailable.mockReturnValue(true);
-    mockLoggerDataService.getLoggerDataSummary.mockResolvedValue([]);
+    mockService.isAvailable.mockReturnValue(true);
+    mockService.getWorkSchedule.mockImplementation(async () => makeStages());
+    mockService.createAllStages.mockImplementation(async () => makeStages());
+    mockService.updateWorkStage.mockImplementation(async () => ({
+      ...makeStages()[0],
+      isCompleted: true
+    }));
+    mockLoggerData.isAvailable.mockReturnValue(true);
+    mockLoggerData.getLoggerDataSummary.mockResolvedValue([]);
   });
 
-  test('renders qualification work schedule component', () => {
+  test('renders heading and all qualification stages', async () => {
     render(<QualificationWorkSchedule {...defaultProps} />);
-    
-    expect(screen.getByText('План-график проведения квалификационных работ')).toBeInTheDocument();
+
+    expect(screen.getByText('План график проведения квалификационных работ')).toBeInTheDocument();
     expect(screen.getByText('Test Object')).toBeInTheDocument();
+    expect(await screen.findByText(/1\. Расстановка логгеров/)).toBeInTheDocument();
+    expect(screen.getByText(/7\. Снятие логгеров/)).toBeInTheDocument();
+    expect(mockService.createAllStages).not.toHaveBeenCalled();
   });
 
-  test('displays all 9 qualification stages', async () => {
-    const mockStages = [
-      {
-        id: 'stage-1',
-        qualificationObjectId: 'test-object-id',
-        projectId: 'test-project-id',
-        stageName: 'Расстановка логгеров',
-        stageDescription: 'Установка и настройка логгеров для мониторинга температуры',
-        isCompleted: false,
-        createdAt: new Date(),
-        updatedAt: new Date()
-      },
-      {
-        id: 'stage-2',
-        qualificationObjectId: 'test-object-id',
-        projectId: 'test-project-id',
-        stageName: 'Испытание на соответствие критериям в пустом объеме',
-        stageDescription: 'Проверка соответствия температурных характеристик в пустом состоянии',
-        isCompleted: true,
-        completedAt: '2023-01-01T00:00:00Z',
-        completedBy: 'Test User',
-        createdAt: new Date(),
-        updatedAt: new Date()
-      }
-    ];
-
-    mockQualificationWorkScheduleService.getWorkSchedule.mockResolvedValue(mockStages);
-
+  test('creates missing stages when saved schedule is incomplete', async () => {
+    mockService.getWorkSchedule.mockResolvedValueOnce([makeStages()[0]]);
     render(<QualificationWorkSchedule {...defaultProps} />);
 
-    await waitFor(() => {
-      expect(screen.getByText('Расстановка логгеров')).toBeInTheDocument();
-      expect(screen.getByText('Испытание на соответствие критериям в пустом объеме')).toBeInTheDocument();
-    });
+    expect(await screen.findByText(/7\. Снятие логгеров/)).toBeInTheDocument();
+    expect(mockService.createAllStages).toHaveBeenCalledWith('object-1', 'project-1');
   });
 
-  test('creates all stages when none exist', async () => {
-    mockQualificationWorkScheduleService.getWorkSchedule.mockResolvedValue([]);
-    mockQualificationWorkScheduleService.createAllStages.mockResolvedValue([
-      {
-        id: 'stage-1',
-        qualificationObjectId: 'test-object-id',
-        projectId: 'test-project-id',
-        stageName: 'Расстановка логгеров',
-        stageDescription: 'Установка и настройка логгеров для мониторинга температуры',
-        isCompleted: false,
-        createdAt: new Date(),
-        updatedAt: new Date()
-      }
-    ]);
-
+  test('shows loading state while schedule is loading', async () => {
+    let resolveSchedule!: (value: ReturnType<typeof makeStages>) => void;
+    mockService.getWorkSchedule.mockReturnValueOnce(new Promise(resolve => {
+      resolveSchedule = resolve;
+    }));
     render(<QualificationWorkSchedule {...defaultProps} />);
 
-    await waitFor(() => {
-      expect(mockQualificationWorkScheduleService.createAllStages).toHaveBeenCalledWith(
-        'test-object-id',
-        'test-project-id'
-      );
-    });
+    expect(screen.getByText('Загрузка расписания...')).toBeInTheDocument();
+    resolveSchedule(makeStages());
+    expect(await screen.findByText(/1\. Расстановка логгеров/)).toBeInTheDocument();
   });
 
-  test('handles stage completion', async () => {
-    const mockStages = [
-      {
-        id: 'stage-1',
-        qualificationObjectId: 'test-object-id',
-        projectId: 'test-project-id',
-        stageName: 'Расстановка логгеров',
-        stageDescription: 'Установка и настройка логгеров для мониторинга температуры',
-        isCompleted: false,
-        createdAt: new Date(),
-        updatedAt: new Date()
-      }
-    ];
-
-    mockQualificationWorkScheduleService.getWorkSchedule.mockResolvedValue(mockStages);
-
+  test('shows service error and falls back to local stages', async () => {
+    mockService.getWorkSchedule.mockRejectedValueOnce(new Error('Database unavailable'));
     render(<QualificationWorkSchedule {...defaultProps} />);
 
-    await waitFor(() => {
-      expect(screen.getByText('Расстановка логгеров')).toBeInTheDocument();
-    });
-
-    const completeButton = screen.getByText('Завершить');
-    fireEvent.click(completeButton);
-
-    await waitFor(() => {
-      expect(mockQualificationWorkScheduleService.updateWorkStage).toHaveBeenCalledWith(
-        'test-object-id',
-        'stage-1',
-        expect.objectContaining({
-          isCompleted: true
-        })
-      );
-    });
+    expect(await screen.findByText(/Database unavailable/)).toBeInTheDocument();
+    expect(screen.getByText(/1\. Расстановка логгеров/)).toBeInTheDocument();
   });
 
-  test('handles stage cancellation', async () => {
-    const mockStages = [
-      {
-        id: 'stage-1',
-        qualificationObjectId: 'test-object-id',
-        projectId: 'test-project-id',
-        stageName: 'Расстановка логгеров',
-        stageDescription: 'Установка и настройка логгеров для мониторинга температуры',
-        isCompleted: false,
-        createdAt: new Date(),
-        updatedAt: new Date()
-      }
-    ];
-
-    mockQualificationWorkScheduleService.getWorkSchedule.mockResolvedValue(mockStages);
-
-    render(<QualificationWorkSchedule {...defaultProps} />);
-
-    await waitFor(() => {
-      expect(screen.getByText('Расстановка логгеров')).toBeInTheDocument();
-    });
-
-    const cancelButton = screen.getByText('Отменить');
-    fireEvent.click(cancelButton);
-
-    await waitFor(() => {
-      expect(mockQualificationWorkScheduleService.updateWorkStage).toHaveBeenCalledWith(
-        'test-object-id',
-        'stage-1',
-        expect.objectContaining({
-          isCompleted: false,
-          cancelledAt: expect.any(String),
-          cancelledBy: expect.any(String)
-        })
-      );
-    });
-  });
-
-  test('displays logger data upload section', async () => {
-    render(<QualificationWorkSchedule {...defaultProps} />);
-
-    await waitFor(() => {
-      expect(screen.getByText('Файлы данных логгеров')).toBeInTheDocument();
-      expect(screen.getByText('Загружено: 0 из 0')).toBeInTheDocument();
-    });
-  });
-
-  test('handles file upload', async () => {
+  test('completes a stage through the schedule service', async () => {
     const user = userEvent.setup();
-    
     render(<QualificationWorkSchedule {...defaultProps} />);
+    await screen.findByText(/1\. Расстановка логгеров/);
 
-    const fileInput = screen.getByLabelText('Загрузить файлы VI2');
-    const file = new File(['test content'], 'test.xls', { type: 'application/vnd.ms-excel' });
+    const completionButtons = screen.getAllByRole('button', { name: /завершено/i });
+    await user.click(completionButtons[0]);
 
-    await user.upload(fileInput, file);
-
-    // Проверяем, что файл был загружен
     await waitFor(() => {
-      expect(fileInput.files).toHaveLength(1);
+      expect(mockService.updateWorkStage).toHaveBeenCalledWith(
+        'object-1',
+        'stage-1',
+        expect.objectContaining({ isCompleted: true }),
+        'project-1'
+      );
     });
   });
 
-  test('handles data analysis button click', async () => {
+  test('disables data analysis until logger files are processed', async () => {
     render(<QualificationWorkSchedule {...defaultProps} />);
+    await screen.findByText(/7\. Снятие логгеров/);
 
-    const analysisButton = screen.getByText('Анализ данных');
+    const analysisButton = screen.getByRole('button', { name: /анализ данных/i });
+    expect(analysisButton).toBeDisabled();
     fireEvent.click(analysisButton);
-
-    await waitFor(() => {
-      expect(defaultProps.onPageChange).toHaveBeenCalledWith('data_analysis', expect.any(Object));
-    });
-  });
-
-  test('shows error when onPageChange is not defined', async () => {
-    const propsWithoutOnPageChange = {
-      ...defaultProps,
-      onPageChange: undefined
-    };
-
-    render(<QualificationWorkSchedule {...propsWithoutOnPageChange} />);
-
-    const analysisButton = screen.getByText('Анализ данных');
-    fireEvent.click(analysisButton);
-
-    // Проверяем, что показывается alert (в реальном приложении)
-    await waitFor(() => {
-      expect(screen.getByText('Анализ данных')).toBeInTheDocument();
-    });
-  });
-
-  test('handles service errors gracefully', async () => {
-    mockQualificationWorkScheduleService.getWorkSchedule.mockRejectedValue(new Error('Service error'));
-
-    render(<QualificationWorkSchedule {...defaultProps} />);
-
-    await waitFor(() => {
-      expect(screen.getByText('Ошибка загрузки расписания из базы данных')).toBeInTheDocument();
-    });
-  });
-
-  test('displays loading state', () => {
-    render(<QualificationWorkSchedule {...defaultProps} />);
-    
-    // Проверяем, что компонент рендерится (loading state не блокирует рендеринг)
-    expect(screen.getByText('План-график проведения квалификационных работ')).toBeInTheDocument();
+    expect(defaultProps.onPageChange).not.toHaveBeenCalled();
   });
 });
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-

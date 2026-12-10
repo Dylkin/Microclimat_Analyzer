@@ -140,7 +140,7 @@ class QualificationWorkScheduleService {
       
       // Сохраняем обновленное расписание
       const saved = await this.saveWorkSchedule(qualificationObjectId, newStages, projectId);
-      const createdStage = saved.find(s => s.stageName === stageData.stageName && !s.id);
+      const createdStage = saved.find(s => s.stageName === stageData.stageName);
       
       if (!createdStage) {
         throw new Error('Не удалось создать этап');

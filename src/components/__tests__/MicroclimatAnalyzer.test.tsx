@@ -1,245 +1,198 @@
 import React from 'react';
 import { render, screen, fireEvent, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { MicroclimatAnalyzer } from '../MicroclimatAnalyzer';
+import MicroclimatAnalyzer from '../MicroclimatAnalyzer';
 
-// Mock для chart компонента
-jest.mock('../TimeSeriesChart', () => ({
-  TimeSeriesChart: ({ data, markers, onMarkerClick }: any) => (
-    <div data-testid="time-series-chart">
-      <div>Chart with {data?.length || 0} data points</div>
-      <div>Markers: {markers?.length || 0}</div>
-    </div>
-  )
+jest.mock('../TimeSeriesAnalyzer', () => ({
+  TimeSeriesAnalyzer: () => <div data-testid="time-series-analyzer" />
 }));
+
+jest.mock('../../utils/vi2Parser', () => {
+  const parseFile = jest.fn();
+  return {
+    VI2ParsingService: jest.fn().mockImplementation(() => ({ parseFile })),
+    __parseFile: parseFile
+  };
+});
+
+jest.mock('../../utils/database', () => ({
+  databaseService: {
+    saveParsedFileData: jest.fn().mockResolvedValue(undefined),
+    deleteFileData: jest.fn().mockResolvedValue(undefined)
+  }
+}));
+
+jest.mock('../../utils/uploadedFileService', () => ({
+  uploadedFileService: {
+    isAvailable: jest.fn().mockReturnValue(false),
+    deleteFile: jest.fn(),
+    getProjectFiles: jest.fn().mockResolvedValue([])
+  }
+}));
+
+jest.mock('../../utils/contractorService', () => ({
+  contractorService: {
+    getAllContractors: jest.fn().mockResolvedValue([])
+  }
+}));
+
+jest.mock('../../utils/qualificationObjectService', () => ({
+  qualificationObjectService: {
+    getQualificationObjectsByContractor: jest.fn().mockResolvedValue([])
+  }
+}));
+
+const { __parseFile: mockParseFile } = jest.requireMock('../../utils/vi2Parser') as {
+  __parseFile: jest.Mock;
+};
+
+const parsedData = {
+  fileName: 'test.vi2',
+  deviceMetadata: {
+    deviceType: 0,
+    serialNumber: 'SN-1',
+    deviceModel: 'Test Logger'
+  },
+  measurements: [],
+  startDate: new Date('2023-01-01T00:00:00Z'),
+  endDate: new Date('2023-01-01T01:00:00Z'),
+  recordCount: 1,
+  parsingStatus: 'completed' as const
+};
+
+async function renderWithFiles(names: string[]) {
+  const user = userEvent.setup();
+  render(<MicroclimatAnalyzer />);
+  const input = screen.getByLabelText('Загрузить файлы VI2');
+  const files = names.map(name => new File(['test content'], name, { type: 'application/octet-stream' }));
+  await user.upload(input, files);
+  for (const name of names) {
+    await screen.findByText(name);
+  }
+  return { user, input };
+}
 
 describe('MicroclimatAnalyzer', () => {
   beforeEach(() => {
     jest.clearAllMocks();
+    mockParseFile.mockReset().mockResolvedValue(parsedData);
+    window.confirm = jest.fn().mockReturnValue(true);
+    window.alert = jest.fn();
   });
 
-  test('renders microclimat analyzer component', () => {
+  test('renders analyzer heading and upload action', () => {
     render(<MicroclimatAnalyzer />);
-    
-    expect(screen.getByText('Анализ микроклимата')).toBeInTheDocument();
-    expect(screen.getByText('Загрузить файлы VI2')).toBeInTheDocument();
+
+    expect(screen.getByText('Microclimat Analyzer')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /загрузить файлы в формате vi2/i })).toBeInTheDocument();
   });
 
-  test('displays file upload section', () => {
+  test('displays project selectors and VI2 file input', () => {
     render(<MicroclimatAnalyzer />);
-    
-    expect(screen.getByLabelText('Загрузить файлы VI2')).toBeInTheDocument();
-    expect(screen.getByText('Номер зоны измерения')).toBeInTheDocument();
-    expect(screen.getByText('Уровень измерения')).toBeInTheDocument();
+
+    expect(screen.getByPlaceholderText('Поиск контрагента...')).toBeInTheDocument();
+    expect(screen.getByPlaceholderText('Сначала выберите контрагента')).toBeDisabled();
+    expect(screen.getByLabelText('Загрузить файлы VI2')).toHaveAttribute('accept', '.vi2');
   });
 
-  test('handles file upload', async () => {
-    const user = userEvent.setup();
-    render(<MicroclimatAnalyzer />);
-    
-    const fileInput = screen.getByLabelText('Загрузить файлы VI2');
-    const file = new File(['test content'], 'test.xls', { type: 'application/vnd.ms-excel' });
-
-    await user.upload(fileInput, file);
+  test('uploads and parses a VI2 file', async () => {
+    await renderWithFiles(['test.vi2']);
 
     await waitFor(() => {
-      expect(fileInput.files).toHaveLength(1);
+      expect(mockParseFile).toHaveBeenCalled();
+      expect(screen.getByText('Обработан')).toBeInTheDocument();
     });
+    expect(screen.getByText('Test Logger (S/N: SN-1)')).toBeInTheDocument();
   });
 
-  test('handles multiple file uploads', async () => {
-    const user = userEvent.setup();
-    render(<MicroclimatAnalyzer />);
-    
-    const fileInput = screen.getByLabelText('Загрузить файлы VI2');
-    const files = [
-      new File(['test content 1'], 'test1.xls', { type: 'application/vnd.ms-excel' }),
-      new File(['test content 2'], 'test2.xls', { type: 'application/vnd.ms-excel' })
-    ];
+  test('uploads multiple VI2 files', async () => {
+    await renderWithFiles(['test1.vi2', 'test2.vi2']);
 
-    await user.upload(fileInput, files);
-
-    await waitFor(() => {
-      expect(fileInput.files).toHaveLength(2);
-    });
+    expect(screen.getByText('test1.vi2')).toBeInTheDocument();
+    expect(screen.getByText('test2.vi2')).toBeInTheDocument();
   });
 
-  test('handles zone number input', async () => {
-    const user = userEvent.setup();
-    render(<MicroclimatAnalyzer />);
-    
+  test('edits zone number for an uploaded file', async () => {
+    const { user } = await renderWithFiles(['test.vi2']);
+
+    fireEvent.click(screen.getAllByText('Нажмите для ввода')[0]);
     const zoneInput = screen.getByLabelText('Номер зоны измерения');
     await user.type(zoneInput, '1');
 
     expect(zoneInput).toHaveValue(1);
   });
 
-  test('handles measurement level input', async () => {
-    const user = userEvent.setup();
-    render(<MicroclimatAnalyzer />);
-    
+  test('edits measurement level for an uploaded file', async () => {
+    const { user } = await renderWithFiles(['test.vi2']);
+
+    fireEvent.click(screen.getAllByText('Нажмите для ввода')[1]);
     const levelInput = screen.getByLabelText('Уровень измерения');
     await user.type(levelInput, '0.5');
 
-    expect(levelInput).toHaveValue(0.5);
+    expect(levelInput).toHaveValue('0.5');
   });
 
-  test('displays file list when files are uploaded', async () => {
+  test('removes an uploaded file after confirmation', async () => {
+    const { user } = await renderWithFiles(['test.vi2']);
+
+    await user.click(screen.getByTitle('Удалить файл'));
+
+    await waitFor(() => {
+      expect(screen.queryByText('test.vi2')).not.toBeInTheDocument();
+    });
+    expect(window.confirm).toHaveBeenCalled();
+  });
+
+  test('reorders uploaded files', async () => {
+    const { user } = await renderWithFiles(['test1.vi2', 'test2.vi2']);
+
+    await user.click(screen.getAllByTitle('Переместить вверх')[1]);
+
+    await waitFor(() => {
+      const names = screen.getAllByText(/test[12]\.vi2/);
+      expect(names[0]).toHaveTextContent('test2.vi2');
+      expect(names[1]).toHaveTextContent('test1.vi2');
+    });
+  });
+
+  test('shows visualization component when requested', () => {
+    render(<MicroclimatAnalyzer showVisualization />);
+
+    expect(screen.getByTestId('time-series-analyzer')).toBeInTheDocument();
+  });
+
+  test('does not add unsupported file types', async () => {
     const user = userEvent.setup();
     render(<MicroclimatAnalyzer />);
-    
-    const fileInput = screen.getByLabelText('Загрузить файлы VI2');
-    const file = new File(['test content'], 'test.xls', { type: 'application/vnd.ms-excel' });
 
-    await user.upload(fileInput, file);
+    await user.upload(
+      screen.getByLabelText('Загрузить файлы VI2'),
+      new File(['test'], 'test.txt', { type: 'text/plain' })
+    );
 
-    await waitFor(() => {
-      expect(screen.getByText('test.xls')).toBeInTheDocument();
-    });
+    expect(screen.queryByText('test.txt')).not.toBeInTheDocument();
+    expect(mockParseFile).not.toHaveBeenCalled();
   });
 
-  test('handles file removal', async () => {
+  test('accepts an empty VI2 file and lets the parser process it', async () => {
     const user = userEvent.setup();
     render(<MicroclimatAnalyzer />);
-    
-    const fileInput = screen.getByLabelText('Загрузить файлы VI2');
-    const file = new File(['test content'], 'test.xls', { type: 'application/vnd.ms-excel' });
 
-    await user.upload(fileInput, file);
+    await user.upload(
+      screen.getByLabelText('Загрузить файлы VI2'),
+      new File([], 'empty.vi2', { type: 'application/octet-stream' })
+    );
 
-    await waitFor(() => {
-      expect(screen.getByText('test.xls')).toBeInTheDocument();
-    });
-
-    const removeButton = screen.getByTitle('Удалить файл');
-    await user.click(removeButton);
-
-    await waitFor(() => {
-      expect(screen.queryByText('test.xls')).not.toBeInTheDocument();
-    });
+    expect(await screen.findByText('empty.vi2')).toBeInTheDocument();
+    expect(mockParseFile).toHaveBeenCalled();
   });
 
-  test('handles file reordering', async () => {
-    const user = userEvent.setup();
-    render(<MicroclimatAnalyzer />);
-    
-    const fileInput = screen.getByLabelText('Загрузить файлы VI2');
-    const files = [
-      new File(['test content 1'], 'test1.xls', { type: 'application/vnd.ms-excel' }),
-      new File(['test content 2'], 'test2.xls', { type: 'application/vnd.ms-excel' })
-    ];
+  test('shows parser errors without crashing', async () => {
+    mockParseFile.mockRejectedValueOnce(new Error('Parse failed'));
 
-    await user.upload(fileInput, files);
+    await renderWithFiles(['broken.vi2']);
 
-    await waitFor(() => {
-      expect(screen.getByText('test1.xls')).toBeInTheDocument();
-      expect(screen.getByText('test2.xls')).toBeInTheDocument();
-    });
-
-    const moveUpButton = screen.getAllByTitle('Переместить вверх')[1];
-    await user.click(moveUpButton);
-
-    // Проверяем, что порядок изменился
-    await waitFor(() => {
-      const fileElements = screen.getAllByText(/test\d\.xls/);
-      expect(fileElements[0]).toHaveTextContent('test2.xls');
-      expect(fileElements[1]).toHaveTextContent('test1.xls');
-    });
-  });
-
-  test('displays analysis results when data is available', () => {
-    const mockData = [
-      {
-        timestamp: new Date('2023-01-01T00:00:00Z'),
-        temperature: 20.5,
-        humidity: 60.0,
-        isValid: true
-      }
-    ];
-
-    render(<MicroclimatAnalyzer />);
-    
-    // Симулируем наличие данных
-    const chartElement = screen.getByTestId('time-series-chart');
-    expect(chartElement).toBeInTheDocument();
-  });
-
-  test('handles invalid file types', async () => {
-    const user = userEvent.setup();
-    render(<MicroclimatAnalyzer />);
-    
-    const fileInput = screen.getByLabelText('Загрузить файлы VI2');
-    const invalidFile = new File(['test content'], 'test.txt', { type: 'text/plain' });
-
-    await user.upload(fileInput, invalidFile);
-
-    // Проверяем, что файл не был добавлен
-    await waitFor(() => {
-      expect(screen.queryByText('test.txt')).not.toBeInTheDocument();
-    });
-  });
-
-  test('handles empty file upload', async () => {
-    const user = userEvent.setup();
-    render(<MicroclimatAnalyzer />);
-    
-    const fileInput = screen.getByLabelText('Загрузить файлы VI2');
-    const emptyFile = new File([], 'empty.xls', { type: 'application/vnd.ms-excel' });
-
-    await user.upload(fileInput, emptyFile);
-
-    await waitFor(() => {
-      expect(screen.getByText('empty.xls')).toBeInTheDocument();
-    });
-  });
-
-  test('displays file size information', async () => {
-    const user = userEvent.setup();
-    render(<MicroclimatAnalyzer />);
-    
-    const fileInput = screen.getByLabelText('Загрузить файлы VI2');
-    const file = new File(['test content'], 'test.xls', { type: 'application/vnd.ms-excel' });
-
-    await user.upload(fileInput, file);
-
-    await waitFor(() => {
-      expect(screen.getByText('test.xls')).toBeInTheDocument();
-      // Проверяем, что отображается размер файла
-      expect(screen.getByText(/12 байт/)).toBeInTheDocument();
-    });
-  });
-
-  test('handles file processing errors gracefully', async () => {
-    const user = userEvent.setup();
-    render(<MicroclimatAnalyzer />);
-    
-    const fileInput = screen.getByLabelText('Загрузить файлы VI2');
-    const file = new File(['test content'], 'test.xls', { type: 'application/vnd.ms-excel' });
-
-    await user.upload(fileInput, file);
-
-    // Компонент должен обработать ошибку без краха
-    await waitFor(() => {
-      expect(screen.getByText('test.xls')).toBeInTheDocument();
-    });
+    expect(await screen.findByText('Parse failed')).toBeInTheDocument();
+    expect(screen.getByText('Ошибка обработки')).toBeInTheDocument();
   });
 });
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-

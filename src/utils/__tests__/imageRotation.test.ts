@@ -22,7 +22,10 @@ describe('Поворот изображений на 90° против часо�
     mockCanvas = {
       width: 0,
       height: 0,
-      getContext: jest.fn()
+      getContext: jest.fn(),
+      toBlob: jest.fn((callback: BlobCallback) => {
+        callback(new Blob(['test'], { type: 'image/png' }));
+      })
     } as any;
 
     // Mock для Context
@@ -33,6 +36,7 @@ describe('Поворот изображений на 90° против часо�
     } as any;
 
     mockCanvas.getContext = jest.fn().mockReturnValue(mockContext);
+    jest.spyOn(window, 'Image').mockImplementation(() => mockImage);
 
     // Mock для document.createElement
     jest.spyOn(document, 'createElement').mockImplementation((tagName: string) => {

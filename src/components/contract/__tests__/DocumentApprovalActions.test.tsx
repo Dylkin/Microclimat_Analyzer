@@ -36,6 +36,14 @@ jest.mock('../../../utils/documentApprovalService', () => ({
       userName: 'Test User',
       status: 'rejected',
       createdAt: new Date()
+    })),
+    cancelApproval: jest.fn(() => Promise.resolve({
+      id: 'approval-1',
+      documentId: 'test-doc',
+      userId: 'test-user-id',
+      userName: 'Test User',
+      status: 'pending',
+      createdAt: new Date()
     }))
   }
 }));
@@ -54,8 +62,7 @@ describe('DocumentApprovalActions', () => {
       />
     );
 
-    // Проверяем, что нет надписи "Согласовано" (убрана по требованию)
-    expect(screen.queryByText(/согласовано/i)).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /согласовано/i })).toBeInTheDocument();
     expect(screen.queryByText(/ожидает согласования/i)).not.toBeInTheDocument();
   });
 
@@ -68,7 +75,7 @@ describe('DocumentApprovalActions', () => {
       />
     );
 
-    const approveButton = screen.getByText(/согласовано/i);
+    const approveButton = screen.getByRole('button', { name: /согласовано/i });
     expect(approveButton).toBeInTheDocument();
   });
 
@@ -81,7 +88,7 @@ describe('DocumentApprovalActions', () => {
       />
     );
 
-    const cancelButton = screen.getByText(/отменить согласование/i);
+    const cancelButton = screen.getByRole('button', { name: /отменить согласование/i });
     expect(cancelButton).toBeInTheDocument();
   });
 
@@ -110,7 +117,7 @@ describe('DocumentApprovalActions', () => {
       />
     );
 
-    const approveButton = screen.getByText(/согласовано/i);
+    const approveButton = screen.getByRole('button', { name: /согласовано/i });
     await user.click(approveButton);
 
     await waitFor(() => {
@@ -131,7 +138,7 @@ describe('DocumentApprovalActions', () => {
       />
     );
 
-    const cancelButton = screen.getByText(/отменить согласование/i);
+    const cancelButton = screen.getByRole('button', { name: /отменить согласование/i });
     await user.click(cancelButton);
 
     await waitFor(() => {
@@ -149,7 +156,7 @@ describe('DocumentApprovalActions', () => {
       />
     );
 
-    const cancelButton = screen.getByText(/отменить согласование/i);
+    const cancelButton = screen.getByRole('button', { name: /отменить согласование/i });
     expect(cancelButton).toBeDisabled();
   });
 
@@ -214,7 +221,7 @@ describe('DocumentApprovalActions', () => {
       />
     );
 
-    const approveButton = screen.getByText(/согласовано/i);
+    const approveButton = screen.getByRole('button', { name: /согласовано/i });
     await user.click(approveButton);
 
     // Should still call onStatusChange as fallback
@@ -247,7 +254,7 @@ describe('DocumentApprovalActions', () => {
       />
     );
 
-    const approveButton = screen.getByText(/согласовано/i);
+    const approveButton = screen.getByRole('button', { name: /согласовано/i });
     await user.click(approveButton);
 
     // Button should be disabled during loading

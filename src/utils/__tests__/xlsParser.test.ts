@@ -1,287 +1,112 @@
-import { parseXLSFile } from '../xlsParser';
+import { XLSParser } from '../xlsParser';
 
-// Mock для XLSX
-const mockXLSX = {
+jest.mock('xlsx', () => ({
   read: jest.fn(),
   utils: {
     sheet_to_json: jest.fn()
   }
+}));
+
+const mockXLSX = jest.requireMock('xlsx') as {
+  read: jest.Mock;
+  utils: { sheet_to_json: jest.Mock };
 };
 
-jest.mock('xlsx', () => mockXLSX);
+const XLS_HEADER = Uint8Array.from([0xd0, 0xcf, 0x11, 0xe0, 0xa1, 0xb1, 0x1a, 0xe1]);
+const LOGGER_HEADER = ['ID', 'Дата/время', 'Температура[°C]', 'Влажность[%]'];
 
-describe('XLS Parser', () => {
+function mockWorkbook(rows: unknown[][]): ArrayBuffer {
+  const worksheet = {};
+  mockXLSX.read.mockReturnValue({ SheetNames: ['Sheet1'], Sheets: { Sheet1: worksheet } });
+  mockXLSX.utils.sheet_to_json.mockReturnValue(rows);
+  return XLS_HEADER.slice().buffer;
+}
+
+describe('XLSParser', () => {
   beforeEach(() => {
     jest.clearAllMocks();
   });
 
-  test('parses XLS file successfully', async () => {
-    const mockWorkbook = {
-      SheetNames: ['Sheet1'],
-      Sheets: {
-        Sheet1: {}
-      }
-    };
+  test('parses logger metadata and measurements from XLS rows', async () => {
+    const buffer = mockWorkbook([
+      ['Название прибора', 'DL-001'],
+      ['Каналы измерения', '2'],
+      LOGGER_HEADER,
+      [1, '01.01.2023 00:00:00', '20,5', '60'],
+      [2, '01.01.2023 01:00:00', '21', '58']
+    ]);
 
-    const mockData = [
-      { 'ID': 1, 'Timestamp': '2023-01-01 00:00:00', 'Temperature': 20.5, 'Humidity': 60.0 },
-      { 'ID': 2, 'Timestamp': '2023-01-01 01:00:00', 'Temperature': 21.0, 'Humidity': 58.0 }
-    ];
+    const result = await new XLSParser(buffer).parse('test.xls');
 
-    mockXLSX.read.mockReturnValue(mockWorkbook);
-    mockXLSX.utils.sheet_to_json.mockReturnValue(mockData);
-
-    const file = new File(['test content'], 'test.xls', { type: 'application/vnd.ms-excel' });
-
-    const result = await parseXLSFile(file);
-
-    expect(result).toEqual({
-      fileName: 'test.xls',
-      recordCount: 2,
-      startDate: expect.any(Date),
-      endDate: expect.any(Date),
-      deviceMetadata: expect.any(Object),
-      measurements: expect.arrayContaining([
-        expect.objectContaining({
-          id: 1,
-          timestamp: expect.any(Date),
-          temperature: 20.5,
-          humidity: 60.0,
-          isValid: true
-        }),
-        expect.objectContaining({
-          id: 2,
-          timestamp: expect.any(Date),
-          temperature: 21.0,
-          humidity: 58.0,
-          isValid: true
-        })
-      ])
+    expect(result.parsingStatus).toBe('completed');
+    expect(result.recordCount).toBe(2);
+    expect(result.deviceMetadata).toEqual({
+      deviceType: 0,
+      serialNumber: 'DL-001',
+      deviceModel: 'Data Logger',
+      firmwareVersion: 'Channels: 2'
     });
-
-    expect(mockXLSX.read).toHaveBeenCalledWith(expect.any(ArrayBuffer), { type: 'array' });
-    expect(mockXLSX.utils.sheet_to_json).toHaveBeenCalledWith(mockWorkbook.Sheets.Sheet1, { header: 1 });
-  });
-
-  test('handles file with no data', async () => {
-    const mockWorkbook = {
-      SheetNames: ['Sheet1'],
-      Sheets: {
-        Sheet1: {}
-      }
-    };
-
-    mockXLSX.read.mockReturnValue(mockWorkbook);
-    mockXLSX.utils.sheet_to_json.mockReturnValue([]);
-
-    const file = new File(['test content'], 'test.xls', { type: 'application/vnd.ms-excel' });
-
-    const result = await parseXLSFile(file);
-
-    expect(result).toEqual({
-      fileName: 'test.xls',
-      recordCount: 0,
-      startDate: null,
-      endDate: null,
-      deviceMetadata: {},
-      measurements: []
-    });
-  });
-
-  test('handles file with invalid data format', async () => {
-    const mockWorkbook = {
-      SheetNames: ['Sheet1'],
-      Sheets: {
-        Sheet1: {}
-      }
-    };
-
-    const mockData = [
-      ['Invalid', 'Data', 'Format'],
-      ['No', 'Proper', 'Structure']
-    ];
-
-    mockXLSX.read.mockReturnValue(mockWorkbook);
-    mockXLSX.utils.sheet_to_json.mockReturnValue(mockData);
-
-    const file = new File(['test content'], 'test.xls', { type: 'application/vnd.ms-excel' });
-
-    const result = await parseXLSFile(file);
-
-    expect(result).toEqual({
-      fileName: 'test.xls',
-      recordCount: 0,
-      startDate: null,
-      endDate: null,
-      deviceMetadata: {},
-      measurements: []
-    });
-  });
-
-  test('handles file with missing columns', async () => {
-    const mockWorkbook = {
-      SheetNames: ['Sheet1'],
-      Sheets: {
-        Sheet1: {}
-      }
-    };
-
-    const mockData = [
-      { 'ID': 1, 'Timestamp': '2023-01-01 00:00:00' }, // Missing Temperature and Humidity
-      { 'ID': 2, 'Timestamp': '2023-01-01 01:00:00', 'Temperature': 21.0 } // Missing Humidity
-    ];
-
-    mockXLSX.read.mockReturnValue(mockWorkbook);
-    mockXLSX.utils.sheet_to_json.mockReturnValue(mockData);
-
-    const file = new File(['test content'], 'test.xls', { type: 'application/vnd.ms-excel' });
-
-    const result = await parseXLSFile(file);
-
-    expect(result.measurements).toHaveLength(2);
     expect(result.measurements[0]).toEqual({
-      id: 1,
-      timestamp: expect.any(Date),
-      temperature: null,
-      humidity: null,
-      isValid: false
+      timestamp: new Date(2023, 0, 1, 0, 0, 0),
+      temperature: 20.5,
+      humidity: 60,
+      isValid: true,
+      validationErrors: undefined
     });
-    expect(result.measurements[1]).toEqual({
-      id: 2,
-      timestamp: expect.any(Date),
-      temperature: 21.0,
-      humidity: null,
-      isValid: false
+    expect(result.startDate).toEqual(new Date(2023, 0, 1, 0, 0, 0));
+    expect(result.endDate).toEqual(new Date(2023, 0, 1, 1, 0, 0));
+    expect(mockXLSX.read).toHaveBeenCalledWith(expect.any(Uint8Array), { type: 'array' });
+    expect(mockXLSX.utils.sheet_to_json).toHaveBeenCalledWith(expect.anything(), {
+      header: 1,
+      defval: null,
+      raw: false
     });
   });
 
-  test('handles file with invalid timestamp format', async () => {
-    const mockWorkbook = {
-      SheetNames: ['Sheet1'],
-      Sheets: {
-        Sheet1: {}
-      }
-    };
+  test('returns a parsing error for an empty sheet', async () => {
+    const result = await new XLSParser(mockWorkbook([])).parse('empty.xls');
 
-    const mockData = [
-      { 'ID': 1, 'Timestamp': 'invalid-date', 'Temperature': 20.5, 'Humidity': 60.0 },
-      { 'ID': 2, 'Timestamp': '2023-01-01 01:00:00', 'Temperature': 21.0, 'Humidity': 58.0 }
-    ];
+    expect(result.parsingStatus).toBe('error');
+    expect(result.recordCount).toBe(0);
+    expect(result.measurements).toEqual([]);
+    expect(result.errorMessage).toBe('Файл не содержит данных для обработки. Убедитесь, что в файле есть данные в таблице.');
+  });
 
-    mockXLSX.read.mockReturnValue(mockWorkbook);
-    mockXLSX.utils.sheet_to_json.mockReturnValue(mockData);
+  test('returns a parsing error when no measurement rows can be read', async () => {
+    const result = await new XLSParser(mockWorkbook([
+      LOGGER_HEADER,
+      [1, 'invalid-date', '20.5', '60']
+    ])).parse('invalid.xls');
 
-    const file = new File(['test content'], 'test.xls', { type: 'application/vnd.ms-excel' });
+    expect(result.parsingStatus).toBe('error');
+    expect(result.recordCount).toBe(0);
+    expect(result.errorMessage).toBe('Не удалось извлечь ни одной записи измерения из данных логгера');
+  });
 
-    const result = await parseXLSFile(file);
+  test('marks values outside allowed ranges as invalid', async () => {
+    const result = await new XLSParser(mockWorkbook([
+      LOGGER_HEADER,
+      [1, '01.01.2023 00:00:00', '120', '110']
+    ])).parse('invalid-values.xls');
 
-    expect(result.measurements).toHaveLength(2);
+    expect(result.parsingStatus).toBe('completed');
+    expect(result.measurements).toHaveLength(1);
     expect(result.measurements[0].isValid).toBe(false);
-    expect(result.measurements[1].isValid).toBe(true);
+    expect(result.measurements[0].validationErrors).toEqual([
+      'Температура вне допустимого диапазона: 120°C',
+      'Влажность вне допустимого диапазона: 110%'
+    ]);
   });
 
-  test('handles file with multiple sheets', async () => {
-    const mockWorkbook = {
-      SheetNames: ['Sheet1', 'Sheet2'],
-      Sheets: {
-        Sheet1: {},
-        Sheet2: {}
-      }
-    };
+  test('skips empty rows and parses remaining measurements', async () => {
+    const result = await new XLSParser(mockWorkbook([
+      LOGGER_HEADER,
+      [null, null, null, null],
+      [2, '01.01.2023 01:00:00', '21', '58']
+    ])).parse('filtered.xls');
 
-    const mockData = [
-      { 'ID': 1, 'Timestamp': '2023-01-01 00:00:00', 'Temperature': 20.5, 'Humidity': 60.0 }
-    ];
-
-    mockXLSX.read.mockReturnValue(mockWorkbook);
-    mockXLSX.utils.sheet_to_json.mockReturnValue(mockData);
-
-    const file = new File(['test content'], 'test.xls', { type: 'application/vnd.ms-excel' });
-
-    const result = await parseXLSFile(file);
-
+    expect(result.parsingStatus).toBe('completed');
     expect(result.recordCount).toBe(1);
-    expect(mockXLSX.utils.sheet_to_json).toHaveBeenCalledWith(mockWorkbook.Sheets.Sheet1, { header: 1 });
-  });
-
-  test('handles file reading error', async () => {
-    mockXLSX.read.mockImplementation(() => {
-      throw new Error('File reading error');
-    });
-
-    const file = new File(['test content'], 'test.xls', { type: 'application/vnd.ms-excel' });
-
-    await expect(parseXLSFile(file)).rejects.toThrow('File reading error');
-  });
-
-  test('handles file with very large dataset', async () => {
-    const mockWorkbook = {
-      SheetNames: ['Sheet1'],
-      Sheets: {
-        Sheet1: {}
-      }
-    };
-
-    // Создаем большой набор данных
-    const largeData = Array.from({ length: 10000 }, (_, i) => ({
-      'ID': i + 1,
-      'Timestamp': `2023-01-01 ${(i % 24).toString().padStart(2, '0')}:00:00`,
-      'Temperature': 20 + Math.sin(i / 100) * 5,
-      'Humidity': 60 + Math.cos(i / 100) * 10
-    }));
-
-    mockXLSX.read.mockReturnValue(mockWorkbook);
-    mockXLSX.utils.sheet_to_json.mockReturnValue(largeData);
-
-    const file = new File(['test content'], 'test.xls', { type: 'application/vnd.ms-excel' });
-
-    const result = await parseXLSFile(file);
-
-    expect(result.recordCount).toBe(10000);
-    expect(result.measurements).toHaveLength(10000);
-  });
-
-  test('handles file with special characters in data', async () => {
-    const mockWorkbook = {
-      SheetNames: ['Sheet1'],
-      Sheets: {
-        Sheet1: {}
-      }
-    };
-
-    const mockData = [
-      { 'ID': 1, 'Timestamp': '2023-01-01 00:00:00', 'Temperature': 20.5, 'Humidity': 60.0 },
-      { 'ID': 2, 'Timestamp': '2023-01-01 01:00:00', 'Temperature': 'N/A', 'Humidity': '∞' }
-    ];
-
-    mockXLSX.read.mockReturnValue(mockWorkbook);
-    mockXLSX.utils.sheet_to_json.mockReturnValue(mockData);
-
-    const file = new File(['test content'], 'test.xls', { type: 'application/vnd.ms-excel' });
-
-    const result = await parseXLSFile(file);
-
-    expect(result.measurements).toHaveLength(2);
-    expect(result.measurements[0].isValid).toBe(true);
-    expect(result.measurements[1].isValid).toBe(false);
+    expect(result.measurements[0].temperature).toBe(21);
   });
 });
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-

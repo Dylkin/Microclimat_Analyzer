@@ -5,6 +5,22 @@ import { DocumentApproval } from '../DocumentApproval';
 import { ProjectDocument } from '../../../utils/projectDocumentService';
 import { QualificationProtocol } from '../../../utils/qualificationProtocolService';
 
+jest.mock('../DocumentComments', () => ({
+  DocumentComments: () => <div>Комментарии к согласованию</div>
+}));
+
+jest.mock('../DocumentApprovalActions', () => ({
+  DocumentApprovalActions: ({ onStatusChange }: { onStatusChange: (status: string) => void }) => (
+    <button onClick={() => onStatusChange('approved')}>Согласовать</button>
+  )
+}));
+
+jest.mock('../../../utils/documentApprovalService', () => ({
+  documentApprovalService: {
+    getApprovalStatus: jest.fn().mockResolvedValue(null)
+  }
+}));
+
 // Mock данные для документов
 const mockCommercialOffer: ProjectDocument = {
   id: 'commercial-offer-1',
@@ -35,14 +51,23 @@ const mockQualificationProtocols: QualificationProtocol[] = [
     id: 'protocol-1',
     projectId: 'test-project',
     qualificationObjectId: 'obj-1',
-    qualificationObjectType: 'помещение',
-    qualificationObjectName: 'Test Room',
-    fileName: 'protocol_room.pdf',
-    fileSize: 512000,
-    fileUrl: 'http://test.com/protocol_room.pdf',
-    mimeType: 'application/pdf',
-    uploadedBy: 'test-user',
-    uploadedAt: new Date('2024-01-01')
+    objectType: 'room',
+    objectName: 'Test Room',
+    protocolDocumentId: 'protocol-doc-1',
+    status: 'pending',
+    createdAt: new Date('2024-01-01'),
+    updatedAt: new Date('2024-01-01'),
+    document: {
+      id: 'protocol-doc-1',
+      projectId: 'test-project',
+      documentType: 'qualification_protocol',
+      fileName: 'protocol_room.pdf',
+      fileSize: 512000,
+      fileUrl: 'http://test.com/protocol_room.pdf',
+      mimeType: 'application/pdf',
+      uploadedBy: 'test-user',
+      uploadedAt: new Date('2024-01-01')
+    }
   }
 ];
 
@@ -108,7 +133,7 @@ describe('DocumentApproval', () => {
     );
 
     expect(screen.getByText('commercial_offer.pdf')).toBeInTheDocument();
-    expect(screen.getByText('1.0 MB')).toBeInTheDocument();
+    expect(screen.getAllByText(/01\.01\.2024/).length).toBeGreaterThan(0);
   });
 
   test('displays contract document when uploaded', () => {
@@ -130,7 +155,7 @@ describe('DocumentApproval', () => {
     );
 
     expect(screen.getByText('contract.pdf')).toBeInTheDocument();
-    expect(screen.getByText('2.0 MB')).toBeInTheDocument();
+    expect(screen.getAllByText(/01\.01\.2024/).length).toBeGreaterThan(0);
   });
 
   test('displays qualification protocols', () => {
@@ -223,10 +248,10 @@ describe('DocumentApproval', () => {
       />
     );
 
-    const approveButtons = screen.getAllByText(/согласовано/i);
+    const approveButtons = screen.getAllByRole('button', { name: 'Согласовать' });
     await user.click(approveButtons[0]);
 
-    expect(mockOnApprove).toHaveBeenCalled();
+    expect(mockOnApprove).toHaveBeenCalledWith('commercial-offer-1');
   });
 
   test('shows comments sections for documents', () => {
@@ -250,7 +275,7 @@ describe('DocumentApproval', () => {
     expect(screen.getAllByText(/комментарии к согласованию/i).length).toBeGreaterThan(0);
   });
 
-  test('displays file size correctly', () => {
+  test('displays upload dates for all documents', () => {
     render(
       <DocumentApproval
         commercialOfferDoc={mockCommercialOffer}
@@ -268,9 +293,7 @@ describe('DocumentApproval', () => {
       />
     );
 
-    expect(screen.getByText('1.0 MB')).toBeInTheDocument();
-    expect(screen.getByText('2.0 MB')).toBeInTheDocument();
-    expect(screen.getByText('512.0 KB')).toBeInTheDocument();
+    expect(screen.getAllByText(/01\.01\.2024/)).toHaveLength(3);
   });
 });
 

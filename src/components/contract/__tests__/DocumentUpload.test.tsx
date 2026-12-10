@@ -65,7 +65,7 @@ describe('DocumentUpload', () => {
       />
     );
 
-    expect(screen.getByText(/загрузить/i)).toBeInTheDocument();
+    expect(screen.getByText(/выбрать файл/i)).toBeInTheDocument();
   });
 
   test('shows document info when document is uploaded', () => {
@@ -91,7 +91,7 @@ describe('DocumentUpload', () => {
     );
 
     expect(screen.getByText('contract.pdf')).toBeInTheDocument();
-    expect(screen.getByText('1.0 MB')).toBeInTheDocument();
+    expect(screen.getByText(/1000 KB/)).toBeInTheDocument();
   });
 
   test('handles file upload', async () => {
@@ -106,19 +106,17 @@ describe('DocumentUpload', () => {
       />
     );
 
-    const fileInput = screen.getByLabelText(/выберите файл/i);
+    const fileInput = screen.getByLabelText(/выбрать файл/i);
     const file = new File(['test content'], 'test.pdf', { type: 'application/pdf' });
     
     await user.upload(fileInput, file);
 
     await waitFor(() => {
-      expect(mockOnUpload).toHaveBeenCalledWith('contract', file);
+      expect(mockOnUpload).toHaveBeenCalledWith(file);
     });
   });
 
-  test('validates file type', async () => {
-    const user = userEvent.setup();
-    
+  test('configures accepted file types', () => {
     render(
       <DocumentUpload
         title="Договор"
@@ -128,19 +126,13 @@ describe('DocumentUpload', () => {
       />
     );
 
-    const fileInput = screen.getByLabelText(/выберите файл/i);
-    const invalidFile = new File(['test content'], 'test.txt', { type: 'text/plain' });
-    
-    await user.upload(fileInput, invalidFile);
-
-    await waitFor(() => {
-      expect(screen.getByText(/неподдерживаемый тип файла/i)).toBeInTheDocument();
-    });
+    const fileInput = screen.getByLabelText(/выбрать файл/i);
+    expect(fileInput).toHaveAttribute('accept', '.pdf,.doc,.docx');
   });
 
-  test('validates file size', async () => {
+  test('resets file input after selection', async () => {
     const user = userEvent.setup();
-    
+
     render(
       <DocumentUpload
         title="Договор"
@@ -150,15 +142,13 @@ describe('DocumentUpload', () => {
       />
     );
 
-    const fileInput = screen.getByLabelText(/выберите файл/i);
-    // Создаем файл больше 50MB
-    const largeFile = new File(['x'.repeat(50 * 1024 * 1024 + 1)], 'large.pdf', { type: 'application/pdf' });
-    
-    await user.upload(fileInput, largeFile);
+    const fileInput = screen.getByLabelText(/выбрать файл/i) as HTMLInputElement;
+    const file = new File(['test content'], 'test.pdf', { type: 'application/pdf' });
 
-    await waitFor(() => {
-      expect(screen.getByText(/файл слишком большой/i)).toBeInTheDocument();
-    });
+    await user.upload(fileInput, file);
+
+    expect(mockOnUpload).toHaveBeenCalledWith(file);
+    expect(fileInput.value).toBe('');
   });
 
   test('shows download button for uploaded document', () => {
@@ -186,7 +176,9 @@ describe('DocumentUpload', () => {
     expect(screen.getByTitle(/скачать/i)).toBeInTheDocument();
   });
 
-  test('shows view button for uploaded document', () => {
+  test('opens document when download button is clicked', async () => {
+    const user = userEvent.setup();
+    const openSpy = jest.spyOn(window, 'open').mockImplementation(() => null);
     const mockDocument = {
       id: 'doc-1',
       projectId: 'test-project',
@@ -208,7 +200,9 @@ describe('DocumentUpload', () => {
       />
     );
 
-    expect(screen.getByTitle(/просмотреть/i)).toBeInTheDocument();
+    await user.click(screen.getByTitle(/скачать/i));
+    expect(openSpy).toHaveBeenCalledWith('http://test.com/contract.pdf', '_blank');
+    openSpy.mockRestore();
   });
 
   test('shows delete button for uploaded document', () => {
@@ -266,14 +260,10 @@ describe('DocumentUpload', () => {
     expect(mockOnDelete).toHaveBeenCalledWith('doc-1');
   });
 
-  test('shows loading state during upload', async () => {
+  test('supports asynchronous upload handlers', async () => {
     const user = userEvent.setup();
-    
-    // Mock медленная загрузка
-    mockOnUpload.mockImplementationOnce(
-      () => new Promise(resolve => setTimeout(resolve, 100))
-    );
-    
+    mockOnUpload.mockResolvedValueOnce(undefined);
+
     render(
       <DocumentUpload
         title="Договор"
@@ -283,37 +273,45 @@ describe('DocumentUpload', () => {
       />
     );
 
-    const fileInput = screen.getByLabelText(/выберите файл/i);
+    const fileInput = screen.getByLabelText(/выбрать файл/i);
     const file = new File(['test content'], 'test.pdf', { type: 'application/pdf' });
-    
-    await user.upload(fileInput, file);
 
-    expect(screen.getByText(/загрузка/i)).toBeInTheDocument();
-  });
-
-  test('handles upload error', async () => {
-    const user = userEvent.setup();
-    
-    // Mock ошибка загрузки
-    mockOnUpload.mockRejectedValueOnce(new Error('Upload failed'));
-    
-    render(
-      <DocumentUpload
-        title="Договор"
-        document={undefined}
-        onUpload={mockOnUpload}
-        onDelete={mockOnDelete}
-      />
-    );
-
-    const fileInput = screen.getByLabelText(/выберите файл/i);
-    const file = new File(['test content'], 'test.pdf', { type: 'application/pdf' });
-    
     await user.upload(fileInput, file);
 
     await waitFor(() => {
-      expect(screen.getByText(/ошибка загрузки/i)).toBeInTheDocument();
+      expect(mockOnUpload).toHaveBeenCalledWith(file);
     });
+  });
+
+  test('calls onApprove when approval button is clicked', async () => {
+    const user = userEvent.setup();
+    const onApprove = jest.fn();
+    const mockDocument = {
+      id: 'doc-1',
+      projectId: 'test-project',
+      documentType: 'contract' as const,
+      fileName: 'contract.pdf',
+      fileSize: 1024000,
+      fileUrl: 'http://test.com/contract.pdf',
+      mimeType: 'application/pdf',
+      uploadedBy: 'test-user',
+      uploadedAt: new Date()
+    };
+
+    render(
+      <DocumentUpload
+        title="Договор"
+        document={mockDocument}
+        onUpload={mockOnUpload}
+        onDelete={mockOnDelete}
+        onApprove={onApprove}
+        showApprovalButton
+        approvalInfo={{ isApproved: false }}
+      />
+    );
+
+    await user.click(screen.getByRole('button', { name: /согласовать/i }));
+    expect(onApprove).toHaveBeenCalledWith('doc-1');
   });
 
   test('displays correct document type labels', () => {

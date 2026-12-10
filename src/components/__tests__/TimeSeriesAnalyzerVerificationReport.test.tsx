@@ -48,12 +48,45 @@ jest.mock('../../contexts/AuthContext', () => ({
 }));
 
 // Mock для useTimeSeriesData
-jest.mock('../../hooks/useTimeSeriesData', () => ({
-  useTimeSeriesData: () => ({
-    data: { points: [] },
+jest.mock('../../hooks/useTimeSeriesData', () => {
+  const result = {
+    data: {
+      points: [{
+        timestamp: Date.UTC(2025, 10, 8, 12, 0),
+        temperature: 20,
+        humidity: 50,
+        fileId: 'file-1',
+        fileName: 'test.vi2',
+        zoneNumber: 1,
+        measurementLevel: 1,
+        loggerName: 'DL-001'
+      }],
+      temperatureRange: [19, 21],
+      humidityRange: [45, 55],
+      timeRange: [Date.UTC(2025, 10, 8, 12, 0), Date.UTC(2025, 10, 8, 13, 0)],
+      hasTemperature: true,
+      hasHumidity: true
+    },
     loading: false,
     error: null
-  })
+  };
+  return { useTimeSeriesData: () => result };
+});
+
+jest.mock('../../utils/qualificationObjectService', () => ({
+  qualificationObjectService: {
+    getQualificationObjectById: jest.fn().mockResolvedValue({
+      id: 'object-1',
+      type: 'помещение',
+      measurementZones: []
+    })
+  }
+}));
+
+jest.mock('../../utils/qualificationObjectTypeService', () => ({
+  qualificationObjectTypeService: {
+    getTypeByKey: jest.fn().mockResolvedValue({ report_template_url: null })
+  }
 }));
 
 // Mock для html2canvas
@@ -151,6 +184,7 @@ describe('TimeSeriesAnalyzer - Формирование приложения с�
     });
 
     mockReportService.isAvailable = jest.fn().mockReturnValue(true);
+    mockReportService.getReportsByProjectAndObject = jest.fn().mockResolvedValue([]);
     mockReportService.findExistingReport = jest.fn().mockResolvedValue(null);
     mockReportService.saveReport = jest.fn().mockResolvedValue({
       id: 'report-1',

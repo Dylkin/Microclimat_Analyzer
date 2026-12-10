@@ -1,9 +1,35 @@
 import React from 'react';
 import { render, screen, fireEvent, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { ContractNegotiation } from '../../ContractNegotiation';
+import ContractNegotiation from '../../ContractNegotiation';
 import { Project } from '../../../types/Project';
 import { AuthProvider } from '../../../contexts/AuthContext';
+
+jest.mock('../QualificationObjectsCRUD', () => ({
+  QualificationObjectsCRUD: ({ projectQualificationObjects = [] }: { projectQualificationObjects?: Array<{ qualificationObjectId: string; qualificationObjectName?: string; qualificationObjectType?: string }> }) => (
+    <div>
+      {projectQualificationObjects.map(object => (
+        <div key={object.qualificationObjectId}>
+          <span>{object.qualificationObjectName}</span>
+          <span>{object.qualificationObjectType}</span>
+          <button title="Выбрать объект">Выбрать</button>
+        </div>
+      ))}
+    </div>
+  )
+}));
+
+jest.mock('../DocumentApproval', () => ({
+  DocumentApproval: () => (
+    <div>
+      <div>Коммерческое предложение</div>
+      <div>Договор</div>
+      <div>Протоколы квалификации</div>
+      <div>Прогресс согласования</div>
+      <button>Загрузить документ</button>
+    </div>
+  )
+}));
 
 // Mock для AuthContext
 const mockUser = {
@@ -88,8 +114,8 @@ describe('ContractNegotiation', () => {
 
     expect(screen.getByText('Test Room')).toBeInTheDocument();
     expect(screen.getByText('Test Car')).toBeInTheDocument();
-    expect(screen.getByText('Помещение')).toBeInTheDocument();
-    expect(screen.getByText('Автомобиль')).toBeInTheDocument();
+    expect(screen.getByText('помещение')).toBeInTheDocument();
+    expect(screen.getByText('автомобиль')).toBeInTheDocument();
   });
 
   test('shows document upload sections', () => {
@@ -137,9 +163,9 @@ describe('ContractNegotiation', () => {
       </MockAuthProvider>
     );
 
-    // Проверяем наличие чекбоксов для выбора объектов
-    const checkboxes = screen.getAllByRole('checkbox');
-    expect(checkboxes.length).toBeGreaterThan(0);
+    // Проверяем наличие кнопок выбора объектов
+    const selectionButtons = screen.getAllByTitle('Выбрать объект');
+    expect(selectionButtons.length).toBeGreaterThan(0);
   });
 
   test('displays progress information', () => {

@@ -1,182 +1,159 @@
 import React from 'react';
-import { render, screen, fireEvent, waitFor } from '@testing-library/react';
-import userEvent from '@testing-library/user-event';
+import { render, screen, fireEvent } from '@testing-library/react';
 import { TimeSeriesAnalyzer } from '../TimeSeriesAnalyzer';
+import { useTimeSeriesData } from '../../hooks/useTimeSeriesData';
+import { UploadedFile } from '../../types/FileData';
 
-// Mock для chart компонента
+jest.mock('../../hooks/useTimeSeriesData', () => ({
+  useTimeSeriesData: jest.fn()
+}));
+
 jest.mock('../TimeSeriesChart', () => ({
-  TimeSeriesChart: ({ data, markers, onMarkerClick }: any) => (
+  TimeSeriesChart: ({ data, yAxisLabel }: { data: unknown[]; yAxisLabel: string }) => (
     <div data-testid="time-series-chart">
-      <div>Chart with {data?.length || 0} data points</div>
-      <div>Markers: {markers?.length || 0}</div>
-      {markers?.map((marker: any, index: number) => (
-        <button
-          key={index}
-          onClick={() => onMarkerClick?.(marker)}
-          data-testid={`marker-${index}`}
-        >
-          {marker.name}
-        </button>
-      ))}
+      <div>Chart with {data.length} data points</div>
+      <div>{yAxisLabel}</div>
     </div>
   )
 }));
 
-describe('TimeSeriesAnalyzer', () => {
-  const defaultProps = {
-    data: [
-      {
-        timestamp: new Date('2023-01-01T00:00:00Z'),
-        temperature: 20.5,
-        humidity: 60.0,
-        isValid: true
-      },
-      {
-        timestamp: new Date('2023-01-01T01:00:00Z'),
-        temperature: 21.0,
-        humidity: 58.0,
-        isValid: true
-      }
-    ],
-    onMarkerClick: jest.fn()
-  };
+jest.mock('../../utils/qualificationObjectService', () => ({
+  qualificationObjectService: {
+    getQualificationObjectById: jest.fn(),
+    isAvailable: jest.fn().mockReturnValue(false)
+  }
+}));
 
+jest.mock('../../utils/qualificationObjectTypeService', () => ({
+  qualificationObjectTypeService: {
+    getAllTypes: jest.fn().mockResolvedValue([])
+  }
+}));
+
+jest.mock('../../utils/equipmentService', () => ({
+  equipmentService: {
+    isAvailable: jest.fn().mockReturnValue(false),
+    getAllEquipment: jest.fn().mockResolvedValue([])
+  }
+}));
+
+jest.mock('../../utils/qualificationWorkScheduleService', () => ({
+  qualificationWorkScheduleService: {
+    isAvailable: jest.fn().mockReturnValue(false),
+    getWorkSchedule: jest.fn().mockResolvedValue([])
+  }
+}));
+
+jest.mock('../../utils/reportService', () => ({
+  reportService: {
+    isAvailable: jest.fn().mockReturnValue(false),
+    getReportsByProjectAndObject: jest.fn().mockResolvedValue([])
+  }
+}));
+
+jest.mock('../../utils/loggerDataService', () => ({
+  loggerDataService: {
+    isAvailable: jest.fn().mockReturnValue(false),
+    getLoggerDataSummary: jest.fn().mockResolvedValue([])
+  }
+}));
+
+const mockUseTimeSeriesData = useTimeSeriesData as jest.MockedFunction<typeof useTimeSeriesData>;
+const files: UploadedFile[] = [{
+  id: 'file-1',
+  name: 'test.vi2',
+  uploadDate: '01.01.2023',
+  parsingStatus: 'completed',
+  parsedData: {
+    fileName: 'test.vi2',
+    deviceMetadata: { deviceType: 0, serialNumber: 'SN-1', deviceModel: 'Logger' },
+    measurements: [],
+    startDate: new Date('2023-01-01T00:00:00Z'),
+    endDate: new Date('2023-01-01T01:00:00Z'),
+    recordCount: 2,
+    parsingStatus: 'completed'
+  }
+}];
+
+const points = [
+  {
+    timestamp: Date.UTC(2023, 0, 1, 0, 0),
+    temperature: 20.5,
+    humidity: 60,
+    fileId: 'file-1',
+    fileName: 'test.vi2',
+    zoneNumber: 1,
+    measurementLevel: 1,
+    loggerName: 'Logger'
+  },
+  {
+    timestamp: Date.UTC(2023, 0, 1, 1, 0),
+    temperature: 21,
+    humidity: 58,
+    fileId: 'file-1',
+    fileName: 'test.vi2',
+    zoneNumber: 1,
+    measurementLevel: 1,
+    loggerName: 'Logger'
+  }
+];
+
+function mockData(data: unknown) {
+  mockUseTimeSeriesData.mockReturnValue({ data, loading: false, error: null } as ReturnType<typeof useTimeSeriesData>);
+}
+
+describe('TimeSeriesAnalyzer', () => {
   beforeEach(() => {
     jest.clearAllMocks();
+    mockData({
+      points,
+      temperatureRange: [20, 22],
+      humidityRange: [55, 65],
+      timeRange: [points[0].timestamp, points[1].timestamp],
+      hasTemperature: true,
+      hasHumidity: true
+    });
   });
 
-  test('renders time series analyzer component', () => {
-    render(<TimeSeriesAnalyzer {...defaultProps} />);
-    
-    expect(screen.getByText('Анализ временных рядов')).toBeInTheDocument();
-    expect(screen.getByTestId('time-series-chart')).toBeInTheDocument();
-  });
+  test('renders chart with loaded points and passes files to the data hook', () => {
+    render(<TimeSeriesAnalyzer files={files} />);
 
-  test('displays chart with data', () => {
-    render(<TimeSeriesAnalyzer {...defaultProps} />);
-    
+    expect(screen.getByText('График температуры')).toBeInTheDocument();
     expect(screen.getByText('Chart with 2 data points')).toBeInTheDocument();
+    expect(mockUseTimeSeriesData).toHaveBeenCalledWith(expect.objectContaining({ files }));
   });
 
-  test('displays empty chart when no data', () => {
-    render(<TimeSeriesAnalyzer {...defaultProps} data={[]} />);
-    
-    expect(screen.getByText('Chart with 0 data points')).toBeInTheDocument();
+  test('switches chart to humidity', () => {
+    render(<TimeSeriesAnalyzer files={files} />);
+
+    fireEvent.click(screen.getByRole('button', { name: /влажность/i }));
+
+    expect(screen.getByText('График влажности')).toBeInTheDocument();
+    expect(screen.getByText('Влажность (%)')).toBeInTheDocument();
   });
 
-  test('handles marker click', () => {
-    const markers = [
-      {
-        id: 'marker-1',
-        name: 'Test Marker',
-        timestamp: new Date('2023-01-01T00:30:00Z'),
-        type: 'temperature',
-        value: 20.8
-      }
-    ];
+  test('renders loading state', () => {
+    mockUseTimeSeriesData.mockReturnValue({ data: null, loading: true, error: null } as ReturnType<typeof useTimeSeriesData>);
 
-    render(<TimeSeriesAnalyzer {...defaultProps} markers={markers} />);
-    
-    const markerButton = screen.getByTestId('marker-0');
-    fireEvent.click(markerButton);
-    
-    expect(defaultProps.onMarkerClick).toHaveBeenCalledWith(markers[0]);
+    const { container } = render(<TimeSeriesAnalyzer files={files} />);
+    expect(container.querySelector('.animate-spin')).toBeInTheDocument();
   });
 
-  test('displays markers count', () => {
-    const markers = [
-      { id: 'marker-1', name: 'Marker 1', timestamp: new Date(), type: 'temperature', value: 20 },
-      { id: 'marker-2', name: 'Marker 2', timestamp: new Date(), type: 'humidity', value: 60 }
-    ];
+  test('renders data error and handles back navigation', () => {
+    const onBack = jest.fn();
+    mockUseTimeSeriesData.mockReturnValue({ data: null, loading: false, error: 'Load failed' } as ReturnType<typeof useTimeSeriesData>);
+    render(<TimeSeriesAnalyzer files={files} onBack={onBack} />);
 
-    render(<TimeSeriesAnalyzer {...defaultProps} markers={markers} />);
-    
-    expect(screen.getByText('Markers: 2')).toBeInTheDocument();
+    expect(screen.getByText('Load failed')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: /вернуться назад/i }));
+    expect(onBack).toHaveBeenCalled();
   });
 
-  test('handles undefined markers', () => {
-    render(<TimeSeriesAnalyzer {...defaultProps} markers={undefined} />);
-    
-    expect(screen.getByText('Markers: 0')).toBeInTheDocument();
-  });
+  test('renders empty state', () => {
+    mockData({ points: [] });
+    render(<TimeSeriesAnalyzer files={[]} />);
 
-  test('handles undefined onMarkerClick', () => {
-    const markers = [
-      { id: 'marker-1', name: 'Test Marker', timestamp: new Date(), type: 'temperature', value: 20 }
-    ];
-
-    render(<TimeSeriesAnalyzer {...defaultProps} markers={markers} onMarkerClick={undefined} />);
-    
-    const markerButton = screen.getByTestId('marker-0');
-    fireEvent.click(markerButton);
-    
-    // Не должно быть ошибки при клике без обработчика
-    expect(screen.getByText('Markers: 1')).toBeInTheDocument();
-  });
-
-  test('renders with different data types', () => {
-    const mixedData = [
-      {
-        timestamp: new Date('2023-01-01T00:00:00Z'),
-        temperature: 20.5,
-        humidity: 60.0,
-        isValid: true
-      },
-      {
-        timestamp: new Date('2023-01-01T01:00:00Z'),
-        temperature: null,
-        humidity: undefined,
-        isValid: false
-      }
-    ];
-
-    render(<TimeSeriesAnalyzer {...defaultProps} data={mixedData} />);
-    
-    expect(screen.getByText('Chart with 2 data points')).toBeInTheDocument();
-  });
-
-  test('handles large datasets', () => {
-    const largeData = Array.from({ length: 1000 }, (_, i) => ({
-      timestamp: new Date(`2023-01-01T${i.toString().padStart(2, '0')}:00:00Z`),
-      temperature: 20 + Math.sin(i / 100) * 5,
-      humidity: 60 + Math.cos(i / 100) * 10,
-      isValid: true
-    }));
-
-    render(<TimeSeriesAnalyzer {...defaultProps} data={largeData} />);
-    
-    expect(screen.getByText('Chart with 1000 data points')).toBeInTheDocument();
-  });
-
-  test('handles empty markers array', () => {
-    render(<TimeSeriesAnalyzer {...defaultProps} markers={[]} />);
-    
-    expect(screen.getByText('Markers: 0')).toBeInTheDocument();
-  });
-
-  test('renders without crashing with minimal props', () => {
-    render(<TimeSeriesAnalyzer data={[]} />);
-    
-    expect(screen.getByText('Анализ временных рядов')).toBeInTheDocument();
-    expect(screen.getByText('Chart with 0 data points')).toBeInTheDocument();
+    expect(screen.getByText('Нет данных для анализа')).toBeInTheDocument();
+    expect(screen.queryByTestId('time-series-chart')).not.toBeInTheDocument();
   });
 });
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-

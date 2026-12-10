@@ -1,5 +1,28 @@
 import '@testing-library/jest-dom';
 
+jest.mock('./contexts/AuthContext', () => ({
+  AuthProvider: ({ children }: { children: React.ReactNode }) => children,
+  useAuth: () => ({
+    user: {
+      id: 'test-user-id',
+      fullName: 'Test User',
+      email: 'test@example.com',
+      role: 'administrator'
+    },
+    users: [],
+    login: jest.fn(),
+    logout: jest.fn(),
+    addUser: jest.fn(),
+    updateUser: jest.fn(),
+    deleteUser: jest.fn(),
+    changePassword: jest.fn(),
+    resetPassword: jest.fn(),
+    sendPasswordResetEmail: jest.fn(),
+    updatePasswordWithToken: jest.fn(),
+    reloadUsers: jest.fn()
+  })
+}));
+
 // Mock для window.matchMedia
 Object.defineProperty(window, 'matchMedia', {
   writable: true,
@@ -32,6 +55,17 @@ global.IntersectionObserver = jest.fn().mockImplementation(() => ({
 // Mock для URL.createObjectURL
 global.URL.createObjectURL = jest.fn(() => 'mock-url');
 global.URL.revokeObjectURL = jest.fn();
+
+if (!File.prototype.arrayBuffer) {
+  File.prototype.arrayBuffer = function () {
+    return new Promise((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onload = () => resolve(reader.result as ArrayBuffer);
+      reader.onerror = () => reject(reader.error);
+      reader.readAsArrayBuffer(this);
+    });
+  };
+}
 
 // Mock для console methods to reduce noise in tests
 const originalError = console.error;
