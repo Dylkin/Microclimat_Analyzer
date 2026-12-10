@@ -191,7 +191,7 @@ class Testo174Connection {
   }
 
   /** Чтение памяти прибора кусками по 32 байта. */
-  private async readMem(cmd: number, addr: number, length: number): Promise<Uint8Array> {
+  async readMem(cmd: number, addr: number, length: number): Promise<Uint8Array> {
     const out = new Uint8Array(length);
     for (let off = 0; off < length; off += 32) {
       const chunk = Math.min(32, length - off);
@@ -298,6 +298,16 @@ class Testo174Connection {
     };
   }
 
+  /** Сырой дамп памяти (команда 0x09): 38014 байт, без разбора. */
+  async readRawDump(): Promise<Uint8Array> {
+    await this.drain();
+    await this.write([0xf0]);
+    const frame = new Uint8Array([0xab, 0x01, CMD_ALL_DATA, 0, 0, 0]);
+    frame[5] = crc8(frame, 5);
+    await this.write(frame);
+    return this.readExact(6 + 1000 * 38 + 8, 30000);
+  }
+
   // ---------------- архив измерений ----------------
 
   /**
@@ -306,14 +316,9 @@ class Testo174Connection {
    * Данные: 8000 записей по 4 байта — int16 BE температура ×0,1 °C, int16 BE влажность ×0,1 %RH.
    */
   async readAllData(cfg: TestoConfig, hasHumidity: boolean): Promise<EClerkMeasurement[]> {
-    await this.drain();
-    await this.write([0xf0]);
-    const frame = new Uint8Array([0xab, 0x01, CMD_ALL_DATA, 0, 0, 0]);
-    frame[5] = crc8(frame, 5);
-    await this.write(frame);
+    const resp = await this.readRawDump();
 
-    const total = 6 + 1000 * 38 + 8;
-    const resp = await this.readExact(total, 30000);
+    const total = resp.length;
     if (crc8(resp, 5) !== (resp[5] & 0xff)) {
       throw new Error('Выгрузка памяти: ошибка CRC заголовка');
     }
@@ -325,27 +330,15 @@ class Testo174Connection {
       }
     }
 
-    // Число действительных записей и смещение времени первой записи дампа.
-    // Указатель записи (хвост дампа) — суммарный счётчик записанных записей:
-    // addr 0x0200 + 4 байта на запись. Если записано больше 8000 (буфер перезаписан
-    // циклически), в дампе — последние 8000 записей в хронологическом порядке,
-    // и время первой записи смещается на (totalWritten - 8000) × цикл записи.
+    // Число действительных записей: по числу значений программы и указателю записи
     const pairsTotal = 8000;
     let count = Math.min(pairsTotal, Math.max(1, Math.ceil(cfg.nrOfReadings / 2)));
-    let firstRecordOffset = 0;
     const ptr = ((resp[total - 3] & 0xff) << 8) | (resp[total - 2] & 0xff);
-    if (ptr >= 0x0200) {
-      const totalWritten = Math.floor((ptr - 0x0200) / 4);
-      if (totalWritten < pairsTotal) {
-        count = Math.min(count, totalWritten);
-      } else {
-        firstRecordOffset = totalWritten - pairsTotal;
-      }
-      console.log(
-        'TestoSerial: указатель записи 0x' + ptr.toString(16).toUpperCase() +
-        `, всего записей: ${totalWritten}, в выгрузке: ${count}, смещение первой записи: ${firstRecordOffset} мин`
-      );
+    if (ptr >= 0x0200 && ptr < 0x0200 + pairsTotal * 4) {
+      count = Math.min(count, Math.floor((ptr - 0x0200) / 4));
     }
+    console.log('TestoSerial: указатель записи 0x' + ptr.toString(16).toUpperCase() +
+      `, записей по указателю: ${Math.floor((ptr - 0x0200) / 4)}, в выгрузке: ${count}`);
 
     const start = new Date(cfg.startYear, cfg.startMonth - 1, cfg.startDay, cfg.startHour, cfg.startMinute);
     if (isNaN(start.getTime())) {
@@ -356,7 +349,7 @@ class Testo174Connection {
       `${d.getFullYear()}-${p2(d.getMonth() + 1)}-${p2(d.getDate())}T${p2(d.getHours())}:${p2(d.getMinutes())}:${p2(d.getSeconds())}`;
 
     const out: EClerkMeasurement[] = [];
-    let ts = start.getTime() + firstRecordOffset * cfg.intervalMin * 60000;
+    let ts = start.getTime();
     for (let i = 0; i < count; i++) {
       const base = 6 + Math.floor(i / 8) * 38 + 5 + (i % 8) * 4;
       const t = be16s(resp, base) * 0.1;
@@ -449,5 +442,67 @@ export async function readTestoArchive(): Promise<EClerkReadResult> {
     const measurements = await conn.readAllData(config, device.channels > 1);
     console.log('TestoSerial: выгрузка завершена, записей:', measurements.length);
     return { device, measurements };
+  });
+}
+
+const toHex = (b: Uint8Array): string =>
+  Array.from(b).map(x => x.toString(16).padStart(2, '0')).join(' ');
+
+/**
+ * Диагностика: читает «сырые» области памяти прибора и возвращает текстовый
+ * отчёт (hex). Нужен для сопоставления с выгрузкой ComSoft — в частности,
+ * чтобы найти, где прибор хранит фактическое время начала измерений.
+ */
+export async function dumpTestoDiagnostics(): Promise<string> {
+  return withTestoConnection(async conn => {
+    const device = await readDevice(conn);
+    const cfg = await conn.getConfig();
+
+    const info = await conn.readMem(0x30, 0x0002, 11);
+    const comment = await conn.readMem(0x33, 0x0100, 256);
+    const humSerial = await conn.readMem(0x34, 0x00fa, 4).catch(() => null);
+    // Расширенные области вокруг известных блоков — могут содержать фактическое время старта
+    const infoWide = await conn.readMem(0x30, 0x0000, 64).catch(() => null);
+    const configWide = await conn.readMem(0x31, 0x0040, 64).catch(() => null);
+    const dump = await conn.readRawDump();
+    const ptr = ((dump[dump.length - 3] & 0xff) << 8) | (dump[dump.length - 2] & 0xff);
+
+    const p2 = (n: number) => String(n).padStart(2, '0');
+    const programStart = `${cfg.startYear}-${p2(cfg.startMonth)}-${p2(cfg.startDay)} ${p2(cfg.startHour)}:${p2(cfg.startMinute)}`;
+
+    const lines: string[] = [
+      `Модель: ${device.model}`,
+      `Серийный номер: ${device.serial}`,
+      `Название: ${device.name}`,
+      `Прошивка: ${device.firmware}`,
+      `Режим: ${TESTO_MODES[device.status] ?? device.status}`,
+      `Программа: старт ${programStart}, цикл ${cfg.intervalMin} мин, значений ${cfg.nrOfReadings}, условие старта ${cfg.startCondition}`,
+      `Указатель записи: 0x${ptr.toString(16).toUpperCase()} (записей по указателю: ${Math.floor((ptr - 0x0200) / 4)})`,
+      '',
+      'Блок прибора (0x30 / 0x0002 / 11 байт):',
+      toHex(info),
+      '',
+      'Блок программы измерений (0x31 / 0x0042 / 27 байт):',
+      toHex(await conn.readMem(0x31, 0x0042, 27)),
+      '',
+      'Блок строк (0x33 / 0x0100 / 256 байт):',
+      toHex(comment),
+      '',
+      `Серийный номер модуля влажности (0x34 / 0x00FA / 4 байта): ${humSerial ? toHex(humSerial) : 'недоступно'}`,
+      '',
+      `Блок прибора расширенный (0x30 / 0x0000 / 64 байта): ${infoWide ? '' : 'недоступно (NAK)'}`,
+      ...(infoWide ? [toHex(infoWide)] : []),
+      '',
+      `Блок программы расширенный (0x31 / 0x0040 / 64 байта): ${configWide ? '' : 'недоступен (NAK)'}`,
+      ...(configWide ? [toHex(configWide)] : []),
+      '',
+      'Хвост дампа (последние 16 байт):',
+      toHex(dump.subarray(dump.length - 16)),
+      '',
+      `Полный дамп памяти (${dump.length} байт), hex:`,
+      toHex(dump)
+    ];
+
+    return lines.join('\n');
   });
 }

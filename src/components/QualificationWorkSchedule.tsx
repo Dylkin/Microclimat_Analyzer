@@ -1962,6 +1962,26 @@ export const QualificationWorkSchedule: React.FC<QualificationWorkScheduleProps>
     }
   };
 
+  // Диагностика testo 174: скачивает сырые области памяти прибора (hex) для анализа
+  const handleTestoDiagnostics = async () => {
+    setError(null);
+    try {
+      const text = await testoService.dumpDiagnostics();
+      const blob = new Blob([text], { type: 'text/plain;charset=utf-8' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `testo-diagnostics-${new Date().toISOString().replace(/[:.]/g, '-')}.txt`;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      URL.revokeObjectURL(url);
+    } catch (err) {
+      console.error('QualificationWorkSchedule: ошибка диагностики testo:', err);
+      setError(`Ошибка диагностики прибора: ${err instanceof Error ? err.message : 'Неизвестная ошибка'}`);
+    }
+  };
+
   // Сохранение файлов снятия логгеров
   const handleSaveLoggerRemovalFiles = async () => {
     setSaving(true);
@@ -2448,6 +2468,15 @@ export const QualificationWorkSchedule: React.FC<QualificationWorkScheduleProps>
                           <div className="flex items-center justify-between mb-4">
                             <h5 className="text-sm font-medium text-gray-900">Файлы данных логгеров</h5>
                             <div className="flex items-center space-x-2">
+                              <button
+                                type="button"
+                                onClick={handleTestoDiagnostics}
+                                disabled={mode === 'view'}
+                                className="inline-flex items-center px-2 py-1 border border-gray-300 text-xs font-medium rounded text-gray-600 bg-white hover:bg-gray-50 disabled:opacity-50"
+                                title="Скачать диагностический дамп памяти testo 174 (hex) для анализа протокола"
+                              >
+                                Диагностика
+                              </button>
                               <span className="text-xs text-gray-500">
                                 Загружено: {Object.values(loggerRemovalFiles).filter(file => file !== null).length} из {measurementZones.reduce((total, zone) => total + zone.measurementLevels.length, 0)}
                               </span>

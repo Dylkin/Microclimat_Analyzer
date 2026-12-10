@@ -1,5 +1,5 @@
 import type { EClerkReadResult } from './eclerkService';
-import { readTestoArchive, readTestoDeviceInfo, TESTO_MODES } from './testoSerial';
+import { readTestoArchive, readTestoDeviceInfo, dumpTestoDiagnostics, TESTO_MODES } from './testoSerial';
 
 /**
  * Чтение логгеров testo 174T / 174H, подключённых к USB-порту
@@ -13,6 +13,11 @@ class TestoService {
   /** Только данные прибора (модель, имя, серийный номер, прошивка) — без чтения архива. */
   async readDeviceInfo(): Promise<EClerkReadResult> {
     return readTestoDeviceInfo();
+  }
+
+  /** Диагностика: сырые области памяти прибора в hex (для сопоставления с ComSoft). */
+  async dumpDiagnostics(): Promise<string> {
+    return dumpTestoDiagnostics();
   }
 }
 
