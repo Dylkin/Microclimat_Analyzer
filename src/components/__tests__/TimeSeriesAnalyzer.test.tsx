@@ -1,7 +1,9 @@
 import React from 'react';
 import { render, screen, fireEvent } from '@testing-library/react';
 import { TimeSeriesAnalyzer } from '../TimeSeriesAnalyzer';
+import { TimeSeriesChart } from '../TimeSeriesChart';
 import { useTimeSeriesData } from '../../hooks/useTimeSeriesData';
+import { getLoggerYOffset } from '../../utils/loggerOffset';
 import { UploadedFile } from '../../types/FileData';
 
 jest.mock('../../hooks/useTimeSeriesData', () => ({
@@ -9,12 +11,12 @@ jest.mock('../../hooks/useTimeSeriesData', () => ({
 }));
 
 jest.mock('../TimeSeriesChart', () => ({
-  TimeSeriesChart: ({ data, yAxisLabel }: { data: unknown[]; yAxisLabel: string }) => (
+  TimeSeriesChart: jest.fn(({ data, yAxisLabel }: { data: unknown[]; yAxisLabel: string }) => (
     <div data-testid="time-series-chart">
       <div>Chart with {data.length} data points</div>
       <div>{yAxisLabel}</div>
     </div>
-  )
+  ))
 }));
 
 jest.mock('../../utils/qualificationObjectService', () => ({
@@ -59,6 +61,7 @@ jest.mock('../../utils/loggerDataService', () => ({
 }));
 
 const mockUseTimeSeriesData = useTimeSeriesData as jest.MockedFunction<typeof useTimeSeriesData>;
+const mockTimeSeriesChart = TimeSeriesChart as jest.MockedFunction<typeof TimeSeriesChart>;
 const files: UploadedFile[] = [{
   id: 'file-1',
   name: 'test.vi2',
@@ -155,5 +158,61 @@ describe('TimeSeriesAnalyzer', () => {
 
     expect(screen.getByText('Нет данных для анализа')).toBeInTheDocument();
     expect(screen.queryByTestId('time-series-chart')).not.toBeInTheDocument();
+  });
+
+  test('toggles offset independently for each logger in debug information', () => {
+    const secondFile: UploadedFile = {
+      ...files[0],
+      id: 'file-2',
+      name: 'second.vi2',
+      parsedData: {
+        ...files[0].parsedData!,
+        fileName: 'second.vi2',
+        deviceMetadata: {
+          ...files[0].parsedData!.deviceMetadata,
+          deviceModel: 'Logger 2'
+        }
+      }
+    };
+    const offsetPoints = [
+      points[0],
+      {
+        ...points[1],
+        fileId: 'file-2',
+        fileName: 'second.vi2',
+        loggerName: 'Logger 2'
+      }
+    ];
+    mockData({
+      points: offsetPoints,
+      temperatureRange: [20, 22],
+      humidityRange: [55, 65],
+      timeRange: [offsetPoints[0].timestamp, offsetPoints[1].timestamp],
+      hasTemperature: true,
+      hasHumidity: true
+    });
+    render(<TimeSeriesAnalyzer files={[files[0], secondFile]} />);
+
+    fireEvent.click(screen.getByRole('button', { name: 'Отладочная информация' }));
+    const firstLoggerButton = screen.getByRole('button', { name: 'Смещение: Logger' });
+    const secondLoggerButton = screen.getByRole('button', { name: 'Смещение: Logger 2' });
+    expect(firstLoggerButton).toHaveAttribute('aria-pressed', 'true');
+    expect(secondLoggerButton).toHaveAttribute('aria-pressed', 'true');
+
+    fireEvent.click(screen.getByTitle('Увеличить смещение на +0.1'));
+    fireEvent.click(firstLoggerButton);
+
+    expect(firstLoggerButton).toHaveAttribute('aria-pressed', 'false');
+    expect(secondLoggerButton).toHaveAttribute('aria-pressed', 'true');
+    let chartProps = mockTimeSeriesChart.mock.calls[mockTimeSeriesChart.mock.calls.length - 1]?.[0];
+    expect(chartProps?.yOffset).toBeCloseTo(0.1);
+    expect(chartProps?.offsetExcludedLoggers).toEqual(new Set(['test.vi2']));
+    expect(getLoggerYOffset('test.vi2', chartProps!.yOffset!, chartProps!.offsetExcludedLoggers!)).toBe(0);
+    expect(getLoggerYOffset('second.vi2', chartProps!.yOffset!, chartProps!.offsetExcludedLoggers!)).toBeCloseTo(0.1);
+
+    fireEvent.click(firstLoggerButton);
+    chartProps = mockTimeSeriesChart.mock.calls[mockTimeSeriesChart.mock.calls.length - 1]?.[0];
+    expect(firstLoggerButton).toHaveAttribute('aria-pressed', 'true');
+    expect(chartProps?.offsetExcludedLoggers).toEqual(new Set());
   });
 });

@@ -49,6 +49,7 @@ function getUniqueColor(index: number): string {
   return '#' + [r, g, b].map(x => x.toString(16).padStart(2, '0')).join('');
 }
 import { TimeSeriesPoint, ChartLimits, VerticalMarker, ZoomState, TooltipData, DataType } from '../types/TimeSeriesData';
+import { getLoggerYOffset } from '../utils/loggerOffset';
 
 interface TimeSeriesChartProps {
   data: TimeSeriesPoint[];
@@ -65,6 +66,7 @@ interface TimeSeriesChartProps {
   yAxisLabel?: string;
   showLegend?: boolean;
   yOffset?: number; // Смещение данных по оси Y
+  offsetExcludedLoggers?: ReadonlySet<string>;
   resetLegendToken?: number;
   onHiddenLoggersChange?: (hiddenLoggers: Set<string>) => void;
 }
@@ -84,6 +86,7 @@ export const TimeSeriesChart: React.FC<TimeSeriesChartProps> = ({
   yAxisLabel,
   showLegend = true,
   yOffset = 0,
+  offsetExcludedLoggers,
   resetLegendToken,
   onHiddenLoggersChange
 }) => {
@@ -107,6 +110,7 @@ export const TimeSeriesChart: React.FC<TimeSeriesChartProps> = ({
 
   const innerWidth = width - margin.left - margin.right;
   const innerHeight = height - margin.top - margin.bottom;
+  const excludedFromOffset = offsetExcludedLoggers ?? new Set<string>();
 
   // Фильтруем данные по типу и видимости логгеров, применяем смещение по Y
   const filteredData = data
@@ -117,10 +121,11 @@ export const TimeSeriesChart: React.FC<TimeSeriesChartProps> = ({
     })
     .map(d => {
       // Применяем смещение по оси Y к значениям
+      const pointYOffset = getLoggerYOffset(d.fileId, yOffset, excludedFromOffset);
       if (dataType === 'temperature' && d.temperature !== undefined) {
-        return { ...d, temperature: d.temperature + yOffset };
+        return { ...d, temperature: d.temperature + pointYOffset };
       } else if (dataType === 'humidity' && d.humidity !== undefined) {
-        return { ...d, humidity: d.humidity + yOffset };
+        return { ...d, humidity: d.humidity + pointYOffset };
       }
       return d;
     });

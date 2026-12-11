@@ -17,6 +17,7 @@ import { loggerDataService } from '../utils/loggerDataService';
 import PizZip from 'pizzip';
 import JSZip from 'jszip';
 import * as XLSX from 'xlsx';
+import { getLoggerYOffset } from '../utils/loggerOffset';
 
 interface TimeSeriesAnalyzerProps {
   files: UploadedFile[];
@@ -59,9 +60,22 @@ export const TimeSeriesAnalyzer: React.FC<TimeSeriesAnalyzerProps> = ({ files, o
   const [zoomState, setZoomState] = useState<ZoomState | undefined>();
   const [legendResetKey, setLegendResetKey] = useState(0);
   const [hiddenLoggers, setHiddenLoggers] = useState<Set<string>>(new Set());
+  const [offsetExcludedLoggers, setOffsetExcludedLoggers] = useState<Set<string>>(new Set());
 
   const handleHiddenLoggersChange = useCallback((newHiddenLoggers: Set<string>) => {
     setHiddenLoggers(newHiddenLoggers);
+  }, []);
+
+  const handleOffsetLoggerToggle = useCallback((fileId: string) => {
+    setOffsetExcludedLoggers(prev => {
+      const next = new Set(prev);
+      if (next.has(fileId)) {
+        next.delete(fileId);
+      } else {
+        next.add(fileId);
+      }
+      return next;
+    });
   }, []);
   
   // Contract fields
@@ -173,12 +187,9 @@ export const TimeSeriesAnalyzer: React.FC<TimeSeriesAnalyzerProps> = ({ files, o
 
     return points.map(point => {
       const value = dataType === 'temperature' ? point.temperature : point.humidity;
-      const adjustedValue =
-        value !== undefined
-          ? dataType === 'temperature'
-            ? value + yOffset
-            : value + yOffset
-          : undefined;
+      const adjustedValue = value !== undefined
+        ? value + getLoggerYOffset(point.fileId, yOffset, offsetExcludedLoggers)
+        : undefined;
 
       return {
         timestamp: point.timestamp,
@@ -187,7 +198,7 @@ export const TimeSeriesAnalyzer: React.FC<TimeSeriesAnalyzerProps> = ({ files, o
         value: formatExportValue(adjustedValue ?? null)
       };
     });
-  }, [data, dataType, yOffset, zoomState]);
+  }, [data, dataType, yOffset, zoomState, offsetExcludedLoggers]);
 
   const buildFileSafeName = (value: string) => {
     const cleaned = value
@@ -807,7 +818,7 @@ export const TimeSeriesAnalyzer: React.FC<TimeSeriesAnalyzerProps> = ({ files, o
         // Calculate temperature statistics (с учётом смещения по оси Y из Отладочная информация)
         const temperatures = points
           .filter(p => p.temperature !== undefined && p.temperature !== null && !isNaN(p.temperature) && isFinite(p.temperature))
-          .map(p => p.temperature! + yOffset);
+          .map(p => p.temperature! + getLoggerYOffset(p.fileId, yOffset, offsetExcludedLoggers));
         
         // Отладочная информация (убрана для продакшена)
         // console.log(`TimeSeriesAnalyzer: Processing zone ${zoneNumber} level ${measurementLevel}`, {
@@ -818,7 +829,7 @@ export const TimeSeriesAnalyzer: React.FC<TimeSeriesAnalyzerProps> = ({ files, o
         
         const humidities = points
           .filter(p => p.humidity !== undefined && p.humidity !== null)
-          .map(p => p.humidity! + yOffset);
+          .map(p => p.humidity! + getLoggerYOffset(p.fileId, yOffset, offsetExcludedLoggers));
 
         let tempStats = { min: '-', max: '-', avg: '-' };
         let humidityStats = { min: '-', max: '-', avg: '-' };
@@ -995,11 +1006,11 @@ export const TimeSeriesAnalyzer: React.FC<TimeSeriesAnalyzerProps> = ({ files, o
       // Calculate temperature statistics (с учётом смещения по оси Y из Отладочная информация)
       const temperatures = filePoints
         .filter(p => p.temperature !== undefined)
-        .map(p => p.temperature! + yOffset);
+        .map(p => p.temperature! + getLoggerYOffset(p.fileId, yOffset, offsetExcludedLoggers));
       
       const humidities = filePoints
         .filter(p => p.humidity !== undefined)
-        .map(p => p.humidity! + yOffset);
+        .map(p => p.humidity! + getLoggerYOffset(p.fileId, yOffset, offsetExcludedLoggers));
 
       let tempStats = { min: '-', max: '-', avg: '-' };
       let humidityStats = { min: '-', max: '-', avg: '-' };
@@ -1139,8 +1150,19 @@ export const TimeSeriesAnalyzer: React.FC<TimeSeriesAnalyzerProps> = ({ files, o
       if (aLevel === null && bLevel !== null) return 1;
       return 0;
     });
-  }, [data, files, limits, zoomState, yOffset, qualificationObjectId, projectId, qualificationObject, getLoggerNameForZoneAndLevel, getSerialNumberByEquipmentName, equipmentMap, contractFields.testType, markers, analysisResultsRefreshKey]); // yOffset — смещение из блока «Отладочная информация»
+  }, [data, files, limits, zoomState, yOffset, offsetExcludedLoggers, qualificationObjectId, projectId, qualificationObject, getLoggerNameForZoneAndLevel, getSerialNumberByEquipmentName, equipmentMap, contractFields.testType, markers, analysisResultsRefreshKey]); // yOffset — смещение из блока «Отладочная информация»
 
+
+  const offsetLoggers = useMemo(() => {
+    const loggers = new Map<string, string>();
+    analysisResults.forEach(result => {
+      if (result.fileId && !loggers.has(result.fileId)) {
+        loggers.set(result.fileId, result.loggerName || result.fileId);
+      }
+    });
+    return Array.from(loggers, ([fileId, loggerName]) => ({ fileId, loggerName }))
+      .sort((a, b) => a.loggerName.localeCompare(b.loggerName, 'ru'));
+  }, [analysisResults]);
 
   // Фильтруем analysisResults по скрытым логгерам
   const visibleAnalysisResults = useMemo(() => {
@@ -3597,6 +3619,7 @@ export const TimeSeriesAnalyzer: React.FC<TimeSeriesAnalyzerProps> = ({ files, o
           onMarkerAdd={handleAddMarker}
           yAxisLabel={dataType === 'temperature' ? 'Температура (°C)' : 'Влажность (%)'}
           yOffset={yOffset}
+          offsetExcludedLoggers={offsetExcludedLoggers}
           resetLegendToken={legendResetKey}
           onHiddenLoggersChange={handleHiddenLoggersChange}
         />
@@ -5064,6 +5087,39 @@ export const TimeSeriesAnalyzer: React.FC<TimeSeriesAnalyzerProps> = ({ files, o
                 <span className="text-gray-600">measurementZones:</span>
                 <span className="ml-2 text-gray-900">{debugInfo.measurementZones}</span>
               </div>
+            </div>
+
+            <div className="pt-4 border-t border-gray-200">
+              <h4 className="text-sm font-medium text-gray-900 mb-3">Логгеры со смещением</h4>
+              <div className="flex flex-wrap gap-2">
+                {offsetLoggers.length > 0 ? offsetLoggers.map(logger => {
+                  const isExcluded = offsetExcludedLoggers.has(logger.fileId);
+                  return (
+                    <button
+                      key={logger.fileId}
+                      type="button"
+                      aria-pressed={!isExcluded}
+                      aria-label={`Смещение: ${logger.loggerName}`}
+                      onClick={() => handleOffsetLoggerToggle(logger.fileId)}
+                      className={`px-3 py-2 rounded-lg text-sm font-medium transition-colors ${
+                        isExcluded
+                          ? 'bg-gray-200 text-gray-500 hover:bg-gray-300'
+                          : 'bg-indigo-600 text-white hover:bg-indigo-700'
+                      }`}
+                      title={isExcluded
+                        ? `Включить смещение для ${logger.loggerName}`
+                        : `Отключить смещение для ${logger.loggerName}`}
+                    >
+                      {logger.loggerName}
+                    </button>
+                  );
+                }) : (
+                  <span className="text-sm text-gray-500">Логгеры не найдены</span>
+                )}
+              </div>
+              <p className="mt-2 text-xs text-gray-500">
+                Нажмите на логгер, чтобы исключить его из смещения или снова включить.
+              </p>
             </div>
             
             {/* Смещение по оси Y */}
